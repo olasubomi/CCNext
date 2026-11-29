@@ -302,7 +302,16 @@ export const PopularMeals = () => {
                         ? meal?.itemImage0
                         : "/assets/store_pics/no-image-meal.png"
                     }
-                    className={styles.storeImg1}
+                    className={`${styles.storeImg1} ${!meal?.itemImage0 ? styles.containImage : ""}`}
+                  alt={meal.item_name || "meal"}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    const fallback = "/assets/store_pics/no-image-meal.png";
+                    if (!image.src.endsWith(fallback)) {
+                      image.classList.add(styles.containImage);
+                      image.src = fallback;
+                    }
+                  }}
                   />
                   <div className={styles.flex}>
                     <p className={styles.name2}>{meal.item_name}</p>
