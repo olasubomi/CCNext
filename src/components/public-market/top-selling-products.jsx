@@ -17,7 +17,7 @@ export const TopSellingProducts = () => {
   const [visibleProducts, setVisibleProducts] = useState(5);
   const [openModal, setOpenModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState({});
-  const [selectGrocery, setSelectGrocery] = useState({});
+  const [selectGrocery, setSelectGrocery] = useState([]);
   const [openList, setOpenList] = useState(false);
   const [show, setShow] = useState(false);
   const router = useRouter();
@@ -135,7 +135,7 @@ export const TopSellingProducts = () => {
           "Content-Type": "application/json",
         },
       });
-      setSelectGrocery(response.data.data.data);
+      setSelectGrocery(Array.isArray(response.data.data.data) ? response.data.data.data : []);
     } catch (error) { }
   };
   useEffect(() => {
