@@ -1117,18 +1117,24 @@ class SuggestProductForm extends Component {
     suggestProductForm.append("item_data", JSON.stringify(productObject));
     suggestProductForm.append("description", JSON.stringify(arr2));
 
-    let arr_1 = [];
-
-    for (let ele of ingredientStrings) {
-      let obj = {};
-      const splited = ele.split(" ");
-      obj.item_name = splited.slice(3)?.toString().split(",").join(" ");
-      obj.item_quantity = splited[0];
-      obj.item_measurement = splited[1];
-      obj.formatted_string_of_item = ele;
-
-      arr_1.push(obj);
-    }
+    const arr_1 = ingredientStrings.map((entry) => {
+      const label = entry.trim();
+      const group = ingredientGroupList.find(
+        (ingredient) => ingredient.properIngredientStringSyntax === entry
+      );
+      const measured = label.match(/^(\d+(?:\.\d+)?)\s+(.+?)\s+of\s+(.+)$/i);
+      const quantified = label.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+      const name = group?.productName || measured?.[3] || quantified?.[2] || label;
+      const quantity = group ? group.quantity : (measured?.[1] || quantified?.[1]);
+      const measurement = group ? group.measurement : measured?.[2];
+      return {
+        item_name: name.trim(),
+        ...(quantity !== "" && quantity != null && Number.isFinite(Number(quantity))
+          ? { item_quantity: Number(quantity) } : {}),
+        ...(measurement?.trim() ? { item_measurement: measurement.trim() } : {}),
+        formatted_string_of_item: label,
+      };
+    });
 
     suggestProductForm.append("formatted_ingredients", JSON.stringify(arr_1));
     console.log(ingredientStrings, "nfnn");
@@ -1172,7 +1178,8 @@ class SuggestProductForm extends Component {
         }
       })
       .catch((error) => {
-        toast.error(error.message);
+        const detail = error.response?.data;
+        toast.error(typeof detail === "string" ? detail : detail?.message || error.message);
         console.log("Error submitting product:", error.message);
       });
   };
