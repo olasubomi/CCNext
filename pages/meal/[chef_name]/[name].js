@@ -38,9 +38,9 @@ console.log(router.query, "this meal")
 const getMeal = async (name) => {
     try {
 
-        const selectedItemId = localStorage.getItem('selectedItemId');
+        const selectedItemId = router.query.id || localStorage.getItem('selectedItemId');
 
-        let meal = await axios.get(`/items/user/${name}`, {
+        let meal = await axios.get(router.query.id ? `/items/item/${encodeURIComponent(router.query.id)}` : `/items/user/${encodeURIComponent(name)}`, {
             params: selectedItemId ? { _id: selectedItemId } : {}
         });
 
@@ -57,7 +57,7 @@ useEffect(() => {
         console.log("Fetching meal:", router.query.name);
         getMeal(router.query.name);
     }
-}, [router.query?.name]);
+}, [router.query?.name, router.query?.id]);
 
 
 
