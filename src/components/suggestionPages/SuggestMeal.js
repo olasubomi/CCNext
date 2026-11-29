@@ -1344,10 +1344,6 @@ class SuggestMealForm extends Component {
       itemMealImages.map((ele) => {
         suggestMealForm.append("item_images", ele);
       });
-    } else {
-      const img = await fetch("/assets/store_pics/no-image-meal.png");
-      const blob = await img.blob();
-      suggestMealForm.append("item_images", blob);
     }
 
     let instructionTitles = [];
