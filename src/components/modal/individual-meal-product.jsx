@@ -479,14 +479,20 @@ export const ProductModal = ({
             <div className={styles.flexed}>
               <div className={styles.images}>
                 <img
-                  src={selectedItem?.itemImage0}
-                  alt=""
-                  className={styles.modalImg}
+                  key={selectedItem?.itemImage0 || "product-placeholder"}
+                  src={selectedItem?.itemImage0 || "/assets/store_pics/no-image-product.png"}
+                  alt={selectedItem?.item_name || "product"}
+                  className={`${styles.modalImg} ${styles.containImage}`}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    const fallback = "/assets/store_pics/no-image-product.png";
+                    if (!image.src.endsWith(fallback)) image.src = fallback;
+                  }}
                 />
                 <div className={styles.images1}>
-                  {selectedItem.item_images.slice(1, 3).map((image, idx) => {
+                  {(selectedItem.item_images || []).slice(1, 3).map((image, idx) => {
                     return (
-                      <div className={styles.img1}>
+                      <div className={`${styles.img1} ${styles.containImage}`}>
                         <img src={image} />
                       </div>
                     );
@@ -713,14 +719,20 @@ export const UtensilModal = ({
               <div className={styles.flexed}>
                 <div className={styles.images}>
                   <img
-                    src={selectedItem?.itemImage0}
-                    alt=""
-                    className={styles.modalImg}
+                    key={selectedItem?.itemImage0 || "utensil-placeholder"}
+                  src={selectedItem?.itemImage0 || "/assets/store_pics/no-image-utensil.png"}
+                    alt={selectedItem?.item_name || "utensil"}
+                    className={`${styles.modalImg} ${styles.containImage}`}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    const fallback = "/assets/store_pics/no-image-utensil.png";
+                    if (!image.src.endsWith(fallback)) image.src = fallback;
+                  }}
                   />
                   <div className={styles.images1}>
-                    {selectedItem.item_images.map((image, idx) => {
+                    {(selectedItem.item_images || []).map((image, idx) => {
                       return (
-                        <div className={styles.img1}>
+                        <div className={`${styles.img1} ${styles.containImage}`}>
                           <img src={image} />
                         </div>
                       );
