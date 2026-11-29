@@ -1,408 +1,120 @@
 import { useRouter } from "next/router";
-import { GoTriangleUp } from "react-icons/go";
-import styles from "../../components/public-market/public-market.module.css";
-import { useRef, useState } from "react";
-import axios from "../../util/Api";
-import { useEffect } from "react";
-import { useMediaQuery } from "../../hooks/usemediaquery";
+import { useEffect, useRef, useState } from "react";
+import { GoTriangleUp, GoSearch } from "react-icons/go";
 import { IoIosSearch } from "react-icons/io";
-import { GoSearch } from "react-icons/go";
+import styles from "../public-market/public-market.module.css";
+import axios from "../../util/Api";
 
-export const MobileSearch = ({ setShowDropdown }) => {
+const categories = ["All", "Stores", "Meals", "Products", "Kitchen Utensils"];
+const types = { Meals: "Meal", Products: "Product", "Kitchen Utensils": "Utensil" };
+
+export function openMarketplaceResult(router, result) {
+  const name = result.label;
+  if (result.category === "Stores") {
+    return router.push({ pathname: "/store/[name]", query: { name, id: result.id } });
+  }
+  const kind = result.category === "Meals" ? "meal" : "product";
+  return router.push({ pathname: "/" + kind + "/[chef_name]/[name]", query: {
+    chef_name: result.creator || "item", name, id: result.id
+  } });
+}
+
+export const MobileSearch = ({ category = "All", onCategoryChange, onResults }) => {
   const router = useRouter();
-  const [show, setShow] = useState(false);
+  const ref = useRef(null);
   const [value, setValue] = useState("");
-  const [chef, setChef] = useState("");
-  const [items, setItems] = useState([]);
-  const [store, setStore] = useState([]);
+  const [show, setShow] = useState(false);
   const [showCategory, setShowCategory] = useState(false);
-  const [categories, setCategories] = useState([
-    {
-      label: "All",
-      value: true,
-    },
-    {
-      label: "Stores",
-      value: true,
-    },
-    {
-      label: "Meals",
-      value: true,
-    },
-    {
-      label: "Products",
-      value: true,
-    },
-    {
-      label: "Kitchen Utensils",
-      value: true,
-    },
-  ]);
-  const ref = useRef();
-  const filteredItem = () => {
-    return items.filter((elem) => elem.item_type === "Meal");
-  };
-  const filteredProduct = () => {
-    return items.filter((elem) => elem.item_type === "Product");
-  };
-  const filteredUtensils = () => {
-    return items.filter((elem) => elem.item_type === "Utensil");
-  };
-  const [oneStore, setOneStore] = useState({
-    visible: false,
-    id: "",
-    name: ""
-  });
-  const getItem = async (name) => {
-    try {
-      const response = await axios.get(`/items/filter/${name}`);
-      const resp = response.data.data.map((element) => {
-        return {
-          label: element.item_name,
-          value: element._id,
-          image: element?.itemImage0,
-          price: element?.item_price ? `$${element?.item_price}` : "No Price",
-          store: element?.store_available?.store_name || "No store",
-          item_type: element?.item_type,
-          meal_chef: element?.meal_chef,
-          user: `${element.user?.first_name} ${element?.user?.last_name}`
-        };
-      });
-      setItems(resp);
-      console.log(response.data.data, "resp");
-    } catch (error) {
-      console.log(error);
-    }
-    return name;
-  };
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [resolvedQuery, setResolvedQuery] = useState("");
+  const query = value.trim();
+  const visible = results.filter(r => category === "All" || r.category === category);
 
-  const getStore = async (name) => {
-    try {
-      const response = await axios.get(`/stores/store/${name}`);
-      const resp = response.data.data.supplier.map((element) => {
-        return {
-          label: element.store_name,
-          value: element._id,
-        };
-      });
-      setStore(resp);
-    } catch (error) {
-      console.log(error);
-    }
-  };
   useEffect(() => {
-    document.addEventListener(
-      "click",
-      (e) => {
-        if (ref.current && !ref.current.contains(e.target)) {
-          setShow(false);
-        }
-      },
-      true
-    );
-  }, []);
-  useEffect(() => {
-    const handleClickOutside = (e) => {
+    const close = e => {
       if (ref.current && !ref.current.contains(e.target)) {
-        setShowDropdown(false);
+        setShow(false); setShowCategory(false);
       }
     };
-  
-    document.addEventListener("click", handleClickOutside, true);
-    
-    return () => document.removeEventListener("click", handleClickOutside, true);
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
   }, []);
-  
+
+  useEffect(() => {
+    let active = true;
+    setResults([]); setError(false); setResolvedQuery("");
+    if (!query) { setLoading(false); return; }
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      const [items, stores] = await Promise.allSettled([
+        axios.get("/items/filter/" + encodeURIComponent(query)),
+        axios.get("/stores/store/" + encodeURIComponent(query))
+      ]);
+      if (!active) return;
+      const itemRows = items.status === "fulfilled" ? items.value.data?.data : [];
+      const storeRows = stores.status === "fulfilled" ? stores.value.data?.data?.supplier : [];
+      const mapped = (Array.isArray(itemRows) ? itemRows : []).filter(i => i._id && i.item_name).map(i => ({
+        id: i._id, label: i.item_name, image: i.itemImage0,
+        category: Object.keys(types).find(k => types[k] === i.item_type || (k === "Kitchen Utensils" && i.item_type === "Utensils")),
+        creator: i.meal_chef || [i.user?.first_name, i.user?.last_name].filter(Boolean).join(" ")
+      })).filter(i => i.category);
+      setResults([...mapped, ...(Array.isArray(storeRows) ? storeRows : []).filter(s => s._id && s.store_name).map(s => ({
+        id: s._id, label: s.store_name, category: "Stores", image: s.background_picture
+      }))]);
+      setError(items.status === "rejected" || stores.status === "rejected");
+      setResolvedQuery(query); setLoading(false);
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query]);
+
+  const submit = e => {
+    e.preventDefault();
+    if (!query) { onResults?.(null); return; }
+    if (loading || resolvedQuery !== query) return;
+    onResults?.({ query, results, error });
+    setShow(false); setShowCategory(false);
+  };
 
   return (
-    <div className={styles.two3} ref={ref}>
+    <form className={styles.two3} ref={ref} onSubmit={submit}>
       <div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            background: "#FFF",
-            width: "100%",
-          }}
-        >
-          <div
-            className={styles.cats}
-            onClick={() => setShowCategory(!showCategory)}
-          >
-            {categories[0].value && categories.some((ele) => !ele.value)
-              ? "All"
-              : categories.find((ele) => ele.value).label}
-            <GoTriangleUp
-              className={!showCategory ? styles.rotate : styles.nonrotate}
-              size={15}
-            />
-          </div>
-        </div>
-
-        {showCategory && (
-          <div className={styles.categories}>
-            {categories.map((option) => (
-              <p
-                style={{ color: "rgba(109, 109, 109, 1)" }}
-                onClick={() => {
-                  let arr = [];
-                  if (option.label === "All") {
-                    arr = categories.map((ele) => {
-                      return {
-                        ...ele,
-                        value: true,
-                      };
-                    });
-                  } else {
-                    arr = categories.map((ele) => {
-                      if (ele.label === option.label) {
-                        return {
-                          ...ele,
-                          value: true,
-                        };
-                      } else {
-                        return {
-                          ...ele,
-                          value: false,
-                        };
-                      }
-                    });
-                  }
-
-                  setCategories(arr);
-                }}
-                key={option?.label}
-              >
-                {option?.label}
-              </p>
-            ))}
-          </div>
-        )}
+        <button type="button" className={styles.cats} aria-expanded={showCategory}
+          onClick={() => setShowCategory(v => !v)}>
+          {category}<GoTriangleUp className={!showCategory ? styles.rotate : styles.nonrotate} size={15}/>
+        </button>
+        {showCategory && <div className={styles.categories}>
+          {categories.map(c => <p key={c}><button type="button" onClick={() => {
+            onCategoryChange?.(c); setShowCategory(false);
+          }}>{c}</button></p>)}
+        </div>}
       </div>
       <div className={styles.searchflex}>
         <div className={styles.searchboxfield}>
-          <GoSearch size={12} color="rgba(148, 148, 148, 1)" />
-          <input
-            placeholder="Search Marketplace"
-            autoComplete="off"
-            onFocus={() => setShow(true)}
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              getItem(e.target.value);
-              getStore(e.target.value);
-            }}
-            type="search"
-            name="search"
-          />
-          {show && (
-            <div className={styles.searchDropdown}>
-              <>
-                <>
-                  {categories.find((ele) => ele.label === "Stores")?.value && (
-                    <>
-                      <h4 className={styles.storeTitle}>
-                        Stores ({store.length})
-                      </h4>
-                      <div className={styles.bord} />
-                      <div className={styles.list}>
-                        {store.length === 0 ? (
-                          Boolean(value) ? (
-                            <div className={styles.result}>
-                              <p>No Result Found</p>
-                              <button
-                                onClick={() =>
-                                  router.push(`/suggest-store/${value}`)
-                                }
-                              >
-                                Suggest Store
-                              </button>
-                            </div>
-                          ) : null
-                        ) : (
-                          store.slice(0, 4).map((stores) => (
-                            <p
-                              key={stores.value}
-                              onClick={() => {
-                                setOneStore({
-                                  visible: true,
-                                  id: stores.value,
-                                  name: stores.label
-                                });
-                                setValue(stores.label);
-                              }}
-                              style={{ cursor: "pointer" }}
-                            >
-                              {stores.label}
-                            </p>
-                          ))
-                        )}
-                      </div>
-                    </>
-                  )}
-                </>
-              </>
-              <>
-                {categories.find((ele) => ele.label === "Meals")?.value && (
-                  <>
-                    <h4 className={styles.storeTitle}>
-                      Meals ({filteredItem().length})
-                    </h4>
-                    <div className={styles.bord} />
-                    <div className={styles.list}>
-                      {filteredItem().length === 0 ? (
-                        Boolean(value) ? (
-                          <div className={styles.result}>
-                            <p>No Result Found</p>
-                            <button onClick={() => router.push("/suggestmeal")}>
-                              Suggest Meal
-                            </button>
-                          </div>
-                        ) : null
-                      ) : (
-                        filteredItem()
-                          ?.slice(0, 4)
-                          .map((elem) => (
-                            <p
-                              key={elem.value}
-                              onClick={() => {
-                                setOneStore({
-                                  visible: false,
-                                  id: "",
-                                });
-                                setValue(elem.label);
-                                setChef(elem.meal_chef)
-                                localStorage.setItem("selectedItemId", elem.value);
-
-                              }}
-                              style={{ cursor: "pointer" }}
-                            >
-                              {elem.label}
-                            </p>
-                          ))
-                      )}
-                    </div>
-                  </>
-                )}
-              </>
-
-              <>
-                {categories.find((ele) => ele.label === "Products")?.value && (
-                  <>
-                    <h4 className={styles.storeTitle}>
-                      Products ({filteredProduct().length})
-                    </h4>
-                    <div className={styles.bord} />
-                    <div className={styles.list}>
-                      {filteredProduct().length === 0 ? (
-                        Boolean(value) ? (
-                          <div className={styles.result}>
-                            <p>No Result Found</p>
-                            <button onClick={() => router.push("/suggestproduct")}>
-                              Suggest Product
-                            </button>
-                          </div>
-                        ) : null
-                      ) : (
-                        filteredProduct()
-                          ?.slice(0, 4)
-                          .map((elem) => (
-                            <p
-                              key={elem.value}
-                              onClick={() => {
-                                setOneStore({
-                                  visible: false,
-                                  id: "",
-                                });
-                                setValue(elem.label);
-                                setChef(elem.user)
-                              }}
-                              style={{ cursor: "pointer" }}
-                            >
-                              {elem.label}
-                            </p>
-                          ))
-                      )}
-                    </div>
-                  </>
-                )}
-              </>
-
-              <>
-                {categories.find((ele) => ele.label === "Kitchen Utensils")
-                  ?.value && (
-                    <>
-                      <h4 className={styles.storeTitle}>
-                        Kitchen Utensils ({filteredUtensils().length})
-                      </h4>
-                      <div className={styles.bord} />
-                      <div className={styles.list}>
-                        {filteredUtensils().length === 0 ? (
-                          Boolean(value) ? (
-                            <div className={styles.result}>
-                              <p>No Result Found</p>
-                              <button onClick={() => router.push("/suggestutensil")}>
-                                Suggest Utensil
-                              </button>
-                            </div>
-                          ) : null
-                        ) : (
-                          filteredUtensils()
-                            ?.slice(0, 4)
-                            .map((elem) => (
-                              <p
-                                key={elem.value}
-                                onClick={() => {
-                                  setOneStore({
-                                    visible: false,
-                                    id: "",
-                                  });
-                                  setValue(elem.label);
-                                  setChef(elem.user)
-                                }}
-                                style={{ cursor: "pointer" }}
-                              >
-                                {elem.label}
-                              </p>
-                            ))
-                        )}
-                      </div>
-                    </>
-                  )}
-              </>
-            </div>
-          )}
+          <GoSearch size={12} color="#949494"/>
+          <input placeholder="Search Marketplace" autoComplete="off" type="search" value={value}
+            onFocus={() => setShow(true)} onChange={e => {
+              setValue(e.target.value); setShow(true); onResults?.(null);
+            }}/>
+          {show && query && <div className={styles.searchDropdown}>
+            {loading || resolvedQuery !== query ? <p>Searching…</p> : <>
+              {error && <p>Some results could not be loaded. Try again.</p>}
+              {categories.slice(1).filter(c => category === "All" || c === category).map(c => {
+                const rows = visible.filter(r => r.category === c);
+                return <div key={c}>
+                  <h4 className={styles.storeTitle}>{c} ({rows.length})</h4>
+                  <div className={styles.bord}/>
+                  <div className={styles.list}>{rows.length ? rows.slice(0,4).map(r =>
+                    <p key={r.id}><button type="button" onClick={() => openMarketplaceResult(router,r)}>{r.label}</button></p>
+                  ) : <div className={styles.result}><p>No Result Found</p><button type="button" onClick={() => router.push(c === "Stores" ? "/suggest-store/" + encodeURIComponent(query) : c === "Meals" ? "/suggestmeal" : c === "Products" ? "/suggestproduct" : "/suggestutensil")}>Suggest {c === "Stores" ? "Store" : c === "Meals" ? "Meal" : c === "Products" ? "Product" : "Utensil"}</button></div>}</div>
+                </div>;
+              })}
+            </>}
+          </div>}
         </div>
-        <button
-          className={styles.searchbtn}
-          onClick={() => {
-            if (oneStore.visible) {
-              localStorage.setItem("storeId", oneStore.id)
-              router.push(`/store/${oneStore.name}`);
-            } else {
-              const selectedMeal = items.find(
-                (ele) => ele.label === value && ele.item_type === "Meal"
-              );
-
-              if (selectedMeal) {
-                setChef(selectedMeal.meal_chef);
-                router.push(`/meal/${selectedMeal.meal_chef}/${selectedMeal.label}`);
-
-              } else if (
-                items.filter(
-                  (ele) =>
-                    router.push(`/product/${chef}/${value}`))
-              ) {
-                router.push(`/product/${chef}/${value}`)
-              } else {
-                // router.push(`/meal/${value}`);
-              }
-            }
-          }}
-        >
-          <IoIosSearch size={15} />
-        </button>
+        <button type="submit" className={styles.searchbtn} aria-label="Search marketplace" disabled={!!query && (loading || resolvedQuery !== query)}><IoIosSearch size={15}/></button>
       </div>
-    </div>
+    </form>
   );
 };
