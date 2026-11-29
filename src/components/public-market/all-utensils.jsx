@@ -471,7 +471,16 @@ export const AllUtensils = () => {
                           ? utensil?.itemImage0
                           : "/assets/store_pics/no-image-utensil.png"
                       }
-                      className={styles.storeImg1}
+                      className={`${styles.storeImg1} ${styles.containImage}`}
+                  alt={utensil.item_name || "utensil"}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    const fallback = "/assets/store_pics/no-image-utensil.png";
+                    if (!image.src.endsWith(fallback)) {
+                      image.classList.add(styles.containImage);
+                      image.src = fallback;
+                    }
+                  }}
                     />
                     <div className={styles.flex}>
                       <p className={styles.name2}>{utensil.item_name}</p>

@@ -1268,3 +1268,13 @@
     width: 90%;
   }
 }
+/* Catalog photos show the complete object; meal and store photography retain cover. */
+.storeImg1.containImage,
+.storeImg2.containImage,
+.modalImg.containImage,
+.img1.containImage img {
+  object-fit: contain;
+  object-position: center;
+  max-width: 100%;
+  background-color: #fff;
+}

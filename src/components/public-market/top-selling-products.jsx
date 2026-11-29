@@ -302,9 +302,18 @@ export const TopSellingProducts = () => {
                   src={
                     product?.itemImage0
                       ? product?.itemImage0
-                      : "assets/store_pics/no-image-product.png"
+                      : "/assets/store_pics/no-image-product.png"
                   }
-                  className={styles.storeImg2}
+                  className={`${styles.storeImg2} ${styles.containImage}`}
+                  alt={product.item_name || "product"}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    const fallback = "/assets/store_pics/no-image-product.png";
+                    if (!image.src.endsWith(fallback)) {
+                      image.classList.add(styles.containImage);
+                      image.src = fallback;
+                    }
+                  }}
                 />
                 <div className={styles.flex}>
                   <p className={styles.name2}>{product.item_name}</p>
