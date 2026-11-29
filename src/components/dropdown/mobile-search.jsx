@@ -78,10 +78,10 @@ export const MobileSearch = ({ category = "All", onCategoryChange, onResults }) 
   };
 
   return (
-    <form className={styles.two3} ref={ref} onSubmit={submit}>
+    <form className={`${styles.two3} ${styles.marketSearch}`} ref={ref} onSubmit={submit} onKeyDown={e => { if (e.key === "Escape") { setShow(false); setShowCategory(false); } }}>
       <div>
         <button type="button" className={styles.cats} aria-expanded={showCategory}
-          onClick={() => setShowCategory(v => !v)}>
+          onClick={() => { setShow(false); setShowCategory(v => !v); }}>
           {category}<GoTriangleUp className={!showCategory ? styles.rotate : styles.nonrotate} size={15}/>
         </button>
         {showCategory && <div className={styles.categories}>
@@ -93,9 +93,9 @@ export const MobileSearch = ({ category = "All", onCategoryChange, onResults }) 
       <div className={styles.searchflex}>
         <div className={styles.searchboxfield}>
           <GoSearch size={12} color="#949494"/>
-          <input placeholder="Search Marketplace" autoComplete="off" type="search" value={value}
-            onFocus={() => setShow(true)} onChange={e => {
-              setValue(e.target.value); setShow(true); onResults?.(null);
+          <input aria-label="Search Marketplace" placeholder="Search Marketplace" autoComplete="off" type="search" value={value}
+            onFocus={() => { setShowCategory(false); setShow(true); }} onChange={e => {
+              setValue(e.target.value); setShowCategory(false); setShow(true); onResults?.(null);
             }}/>
           {show && query && <div className={styles.searchDropdown}>
             {loading || resolvedQuery !== query ? <p>Searching…</p> : <>
