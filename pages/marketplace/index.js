@@ -133,7 +133,7 @@ const PublicMarket = () => {
       {activeSubLink === 0 && (
         <>
           <div className={styles.marketplace}>
-            <h1>Marketplace!</h1>
+            <h1>Marketplace</h1>
             <p>
               Find stores, recipes, kitchen utensils and your favourite
               products.
