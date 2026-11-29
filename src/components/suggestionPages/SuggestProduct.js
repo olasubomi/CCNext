@@ -954,15 +954,7 @@ class SuggestProductForm extends Component {
     console.log("nutritionalStrings", nutritionalStrings);
     // handle edge case Product name, ingredienrs or image upload required to submit form
     if (productName === "") {
-      console.log("product label blank");
-      return;
-    }
-    if (
-      productImagesData === null ||
-      productImagesData === undefined ||
-      productImagesData === []
-    ) {
-      window.alert("You didn't add suggested product image");
+      toast.error("Please enter a product name.");
       return;
     }
 
@@ -1037,7 +1029,8 @@ class SuggestProductForm extends Component {
     // if (productImage4) {
     //   suggestProductForm.append("item_images", productImage4);
     // }
-    (this.state.image?.file || []).forEach((image) => {
+    const selectedImages = this.state.image?.file || [];
+    selectedImages.forEach((image) => {
       suggestProductForm.append("item_images", image);
     });
 
