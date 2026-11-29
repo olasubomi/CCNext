@@ -35,7 +35,7 @@ const individualProductPage = () => {
   const getProduct = async (name) => {
     console.log("name", name);
     // let meal = await axios.get(`/meals/get-meal/${id}`)
-    let product = await axios.get(`/items/user/${name}`);
+    let product = await axios.get(router.query.id ? `/items/item/${encodeURIComponent(router.query.id)}` : `/items/user/${encodeURIComponent(name)}`);
     // console.log(product.data.data, "get props");
 
     setProps(product.data.data[0] || {});
@@ -45,7 +45,7 @@ const individualProductPage = () => {
     if (router.query?.name) {
       getProduct(router.query?.name);
     }
-  }, [router.query?.name]);
+  }, [router.query?.name, router.query?.id]);
 
   return (
     <div>
