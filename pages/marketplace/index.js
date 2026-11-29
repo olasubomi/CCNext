@@ -22,7 +22,7 @@ import { AllStores } from "../../src/components/public-market/all-stores";
 import { AllPopularMeals } from "../../src/components/public-market/all-popular-meals";
 import { AllProducts } from "../../src/components/public-market/all-products";
 import { AllUtensils } from "../../src/components/public-market/all-utensils";
-import { MobileSearch } from "../../src/components/dropdown/mobile-search";
+import { MobileSearch, openMarketplaceResult } from "../../src/components/dropdown/mobile-search";
 import { convertCurrency } from "../../src/actions/utils";
 
 const PublicMarket = () => {
@@ -51,28 +51,9 @@ const PublicMarket = () => {
     visible: false,
     id: "",
   });
-  const [categories, setCategories] = useState([
-    {
-      label: "All categories",
-      value: true,
-    },
-    {
-      label: "Stores",
-      value: true,
-    },
-    {
-      label: "Meals",
-      value: true,
-    },
-    {
-      label: "Products",
-      value: true,
-    },
-    {
-      label: "Kitchen Utensils",
-      value: true,
-    },
-  ]);
+  const [category, setCategory] = useState("All");
+  const [searchResults, setSearchResults] = useState(null);
+  const includes = name => category === "All" || category === name;
 
   const onSuccess = useCallback(async (location) => {
     if (location?.coords?.latitude && location?.coords?.longitude) {
@@ -158,44 +139,52 @@ const PublicMarket = () => {
               products.
             </p>
             <div className={styles.searchbar2}>
-            <MobileSearch setShowDropdown={setShowDropdown} />
+            <MobileSearch category={category} onCategoryChange={setCategory} onResults={setSearchResults} />
           </div>
           </div>
           
+          {searchResults ? <section style={{padding:"2rem 4%"}}>
+            <h2>Search results for {searchResults.query}</h2>
+            {searchResults.error && <p>Some results could not be loaded.</p>}
+            {searchResults.results.filter(r => includes(r.category)).length === 0 && <p>No matching results.</p>}
+            {searchResults.results.filter(r => includes(r.category)).map(r =>
+              <div key={r.category + r.id} style={{padding:"12px 0",borderBottom:"1px solid #ddd"}}>
+                <button type="button" onClick={() => openMarketplaceResult(router,r)}>{r.label} — {r.category}</button>
+              </div>)}
+          </section> : <>
           <>
-            {categories.find((ele) => ele.label === "Stores")?.value && (
+            {includes("Stores") && (
               <Stores />
             )}
           </>
 
           <>
-            {categories.find((ele) => ele.label === "Meals")?.value && (
+            {includes("Meals") && (
               <div>
                 <PopularMeals />
               </div>
             )}
           </>
           <>
-            {categories.find((ele) => ele.label === "Products")?.value && (
+            {includes("Products") && (
               <div>
                 <TopSellingProducts />
               </div>
             )}
           </>
           <>
-            {categories.find((ele) => ele.label === "Kitchen Utensils")
-              ?.value && (
+            {includes("Kitchen Utensils") && (
                 <div>
                   <SuggestedUtensils />
                 </div>
               )}
           </>
+          </>}
         </>
       )}
       {activeSubLink === 4 && (
         <>
-          {categories.find((ele) => ele.label === "Kitchen Utensils")
-            ?.value && (
+          {includes("Kitchen Utensils") && (
               <div>
                 <AllUtensils />
               </div>
