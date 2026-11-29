@@ -126,7 +126,7 @@ export const SuggestedUtensils = () => {
           "Content-Type": "application/json",
         },
       });
-      setSelectGrocery(response.data.data.data);
+      setSelectGrocery(Array.isArray(response.data.data.data) ? response.data.data.data : []);
     } catch (error) { }
   };
   useEffect(() => {
