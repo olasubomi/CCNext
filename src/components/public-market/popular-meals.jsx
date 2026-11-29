@@ -297,7 +297,8 @@ export const PopularMeals = () => {
               {
                 <div className={styles.box}>
                   <img
-                    src={
+                    key={meal?.itemImage0 || "meal-placeholder"}
+                  src={
                       meal?.itemImage0
                         ? meal?.itemImage0
                         : "/assets/store_pics/no-image-meal.png"
