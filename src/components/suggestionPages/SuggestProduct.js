@@ -1037,17 +1037,9 @@ class SuggestProductForm extends Component {
     // if (productImage4) {
     //   suggestProductForm.append("item_images", productImage4);
     // }
-    this.state.image.file.map((image) => {
+    (this.state.image?.file || []).forEach((image) => {
       suggestProductForm.append("item_images", image);
-    })
-
-    if (!productImage1 && !productImage2 && !productImage3 && !productImage4) {
-      const img = await fetch(
-        "/assets/store_pics/no-image-product.png"
-      );
-      const blob = await img.blob()
-      suggestProductForm.append("item_images", blob);
-    }
+    });
 
     suggestProductForm.append("item_intro", productDescription);
     descriptionGroupList.map((individualDescriptions) => {
