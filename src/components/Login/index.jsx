@@ -86,10 +86,12 @@ function Login(props) {
   useEffect(() => {
     const user = JSON.parse(localStorage.getItem("user"));
     if (props.auth.isAuthenticated && user) {
-      props.auth.authUser.super_app_admin
-        ? // user.super_app_admin
-          router.push("/admin")
-        : router.push("/dashboard");
+      const checkoutReturn = router.query.returnTo;
+      if (typeof checkoutReturn === "string" && /^\/checkout(?:\?|$)/.test(checkoutReturn)) {
+        router.push(checkoutReturn);
+      } else {
+        router.push(props.auth.authUser.super_app_admin ? "/admin" : "/dashboard");
+      }
       setIsOpen(false);
     } else {
       // setLoginLoading(false);

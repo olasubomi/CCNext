@@ -1,0 +1,27 @@
+.page { background: #f6f9f6; color: #12242e; padding: clamp(8rem, 14vw, 13rem) 1rem 4rem; font: 1rem/1.5 Inter, sans-serif; min-height: 75vh; }
+.panel { margin: auto; max-width: 40rem; padding: clamp(1rem, 4vw, 2rem); background: #fff; border: 1px solid #dbe5e0; border-radius: 17px; overflow-wrap: anywhere; }
+.panel h1 { font-size: clamp(1.6rem, 4vw, 2.1rem); margin: 1rem 0 .5rem; line-height: 1.2; }
+.panel h2 { font-size: 1.2rem; margin: 0 0 .6rem; }
+.panel h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+.panel a { color: #176e4f; text-decoration: underline; }
+.form, .methods { border: 0; padding: 0; margin: 1rem 0; min-width: 0; }
+.form { display: grid; gap: 1.2rem; }
+.form label { display: grid; gap: .25rem; color: #263e45; }
+.form select, .form input:not([type=radio]) { width: 100%; min-height: 44px; padding: .55rem; font: inherit; color: #12242e; background: #fff; border: 1px solid #8b9b94; border-radius: .45rem; }
+.methods { margin: 0; display: flex; gap: 1.25rem; }
+.methods legend { margin-bottom: .3rem; font-weight: bold; }
+.methods label { display: flex; align-items: center; gap: .35rem; min-height: 44px; }
+.line, .store, .bill { margin: .6rem 0; padding: .9rem; border: 1px solid #dbe5e0; border-radius: 10px; }
+.line strong { display: block; margin-bottom: .35rem; }
+.bill, .notice { background: #e5effd; }
+.notice, .error { padding: .8rem; border-radius: 8px; margin: .8rem 0; }
+.error { background: #ffebe8; color: #852b24; }
+.summary { margin: 1.5rem 0 1rem; }
+.row, .total { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .15rem 0; }
+.total { margin-top: .4rem; border-top: 1px solid #bfd4c9; padding-top: .55rem; color: #145f46; }
+.primary, .secondary { min-height: 44px; font: inherit; font-weight: 650; border-radius: .5rem; cursor: pointer; padding: .65rem 1rem; }
+.primary { border: 1px solid #176e4f; background: #176e4f; color: white; width: 100%; }
+.primary:disabled { opacity: .55; cursor: default; }
+.secondary { background: white; border: 1px solid #a5bcb1; color: #175b44; margin: .5rem .5rem 0 0; }
+.orderId, .meta { font-size: .88rem; color: #435f5a; }
+.orderId { background: #e0f5e8; border-radius: .4rem; padding: .5rem; margin: .6rem 0 0; }
