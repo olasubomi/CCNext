@@ -242,6 +242,9 @@ export const TopSellingProducts = () => {
         </div>
       </div>
       <div className={styles.stores3}>
+        {loading && !products.length && Array.from({ length: 4 }, (_, index) => (
+          <div key={`loading-${index}`} className={styles.loadingCard} aria-hidden="true" />
+        ))}
         {products?.map((product, idx) => {
           return (
             <div
