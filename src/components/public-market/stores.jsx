@@ -159,6 +159,9 @@ export const Stores = () => {
         </div>
       </div>
       <div className={styles.stores}>
+        {loading && !stores.length && Array.from({ length: 4 }, (_, index) => (
+          <div key={`loading-${index}`} className={styles.loadingCard} aria-hidden="true" />
+        ))}
         {stores.slice(0, visibleCount).map((store, id) => (
           <div key={id} style={{ display: "flex", flexDirection: "column" }}>
             <div className={`${styles.cardWrapper}`}>
