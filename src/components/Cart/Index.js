@@ -54,9 +54,9 @@ function Cart(props) {
       userId: item.userId || "",
       storeName: item.store,
       currency: item.currency,
-      quantity: item.amount,
+      quantity: 1,
       storeId: item.storeId,
-      item_type: item.item_type ? item.item_type : "",
+      item_type: item.itemType || "",
     };
     try {
       dispatch(addToCart(payload));
@@ -66,7 +66,7 @@ function Cart(props) {
   };
 
   const RemoveFromCart = (product) => {
-    dispatch(removeFromCart(product.id));
+    dispatch(removeFromCart(product.id, product.storeId, product.lineId));
   };
 
   const CloseCart = () => {
@@ -74,7 +74,7 @@ function Cart(props) {
   };
 
   const DeleteFromCart = (product) => {
-    dispatch(deleteFromCart(product.id));
+    dispatch(deleteFromCart(product.id, product.storeId, product.lineId));
   };
   return (
     <div className={indexStyles.cartBackground}>
@@ -124,8 +124,10 @@ function Cart(props) {
           )}
           {items?.map((item) => (
             <CartItem
-              key={item.itemId}
+              key={item.lineId || [item.itemId, item.storeId].join("-")}
               id={item.itemId}
+              itemType={item.itemType}
+              lineId={item.lineId}
               name={item.name}
               amount={item.amount}
               picture={item.image}
@@ -140,18 +142,9 @@ function Cart(props) {
             />
           ))}
           <div className={indexStyles.couponPrice}>
-            <div className={indexStyles.coupon}>
-              <div className={indexStyles.couponBlack}>
-                <img src="/assets/grocery_list/couponImg.svg" alt="coupon" />
-                <p>Apply Coupon</p>
-              </div>
-              <div className={indexStyles.couponWhite}>
-                <p>5% on first buy</p>
-              </div>
-            </div>
             <div className={indexStyles.priceRow}>
               <div className={indexStyles.mainPrice}>
-                <label>Total Price</label>
+                <label>Estimated item subtotal</label>
 
                 <label>
                   {`${Number(totalPrice) == "NAN" ? 0 : Number(totalPrice)} `}{" "}
