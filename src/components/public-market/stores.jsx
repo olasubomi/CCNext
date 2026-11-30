@@ -9,13 +9,16 @@ import { BiSolidDownArrow } from "react-icons/bi";
 
 export const Stores = () => {
   const [stores, setStores] = useState([]);
-  const [totalPages, setTotalPages] = useState(1);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(10);
+  const [appliedFilter, setAppliedFilter] = useState("My Location");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const countryRef = useRef(null);
   const [isShow, setIsShow] = useState(false);
   const [selected, setSelected] = useState(null);
   const [isOpen, setIsOpen] = useState(false);
   const ref = useRef(null);
-  const [country, setCountry] = useState("");
   const [saleType, setSaleType] = useState("My Location");
   const [storeInfo, setStoreInfo] = useState({
     id: 0,
@@ -25,17 +28,10 @@ export const Stores = () => {
     address: "",
     rating: 0,
   });
-  const [uniqueItemIds, setUniqueItemIds] = useState(new Set());
   const [selectedStore, setSelectedStore] = useState({
     items: [],
     supplier: {},
   });
-  const [hasMoreData, setHasMoreData] = useState(true);
-
-  const handleLoadMore = () => {
-    setCurrentPage((prev) => prev + 1);
-  };
-
   const fetchOneStore = async (Id) => {
     try {
       const response = await axios.get(`/inventory/get-store-inventory/${Id}`);
@@ -47,58 +43,39 @@ export const Stores = () => {
     }
   };
 
-  const fetchStores = async (page) => {
-    try {
-      const response = await axios.get(
-        `/stores/getallstores/${page}?limit=10&status=PUBLIC`
-      );
-      const allItems = response.data.data.products;
-      console.log(allItems, "all");
-      const totalItems = response.data.data.count;
-
-      const newItems = allItems.filter((item) => !uniqueItemIds.has(item._id));
-
-      if (newItems.length > 0) {
-        setStores((prev) => [...prev, ...newItems]);
-        setUniqueItemIds(
-          (prev) => new Set([...prev, ...newItems.map((item) => item._id)])
-        );
-      }
-
-      const totalPages = Math.ceil(totalItems / 10);
-      setTotalPages(totalPages);
-
-      setHasMoreData(page < totalPages);
-    } catch (error) {
-      console.error("Error fetching stores:", error);
-    }
-  };
-
-  const fetchInventories = useCallback(
-    async (saleType) => {
-      try {
-        let params = {};
-        if (saleType === "My Location") {
-          const res = await baseAxios.get("https://ipapi.co/json/");
-          setCountry(res.data?.country_name);
-          console.log(res.data?.country_name, "res.data?.country_name");
-          params.country = res.data?.country_name;
-        }
-        const response = await axios.get("/inventory/get-all-inentories/1", {
-          params,
-        });
-        setStores(response.data.data.inventory);
-      } catch (error) {
-        console.log(error);
-      }
-    },
-    [country]
-  );
-
+  // The current inventory endpoint returns every matching supplier, not pages.
+  // Reveal the already-fetched results locally until server pagination is available.
   useEffect(() => {
-    fetchInventories("My Location");
-    // fetchStores(currentPage);
-  }, [currentPage]);
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setStores([]);
+    setVisibleCount(10);
+    setIsShow(false);
+    const load = async () => {
+      try {
+        const params = {};
+        if (appliedFilter === "My Location") {
+          if (!countryRef.current) {
+            const res = await baseAxios.get("https://ipapi.co/json/");
+            countryRef.current = res.data?.country_name;
+          }
+          params.country = countryRef.current;
+        }
+        if (!active) return;
+        const response = await axios.get("/inventory/get-all-inentories/1", { params });
+        const items = response.data.data.inventory;
+        if (!Array.isArray(items)) throw new Error("Invalid store response");
+        if (active) setStores(items);
+      } catch {
+        if (active) setError("Unable to load stores. Please retry.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    return () => { active = false; };
+  }, [appliedFilter, attempt]);
 
   useEffect(() => {
     const hash = window.location.hash;
@@ -170,7 +147,8 @@ export const Stores = () => {
 
               <button
                 onClick={() => {
-                  fetchInventories(saleType);
+                  setAppliedFilter(saleType);
+                  setIsOpen(false);
                 }}
                 className={styles.saleBtn}
               >
@@ -181,7 +159,7 @@ export const Stores = () => {
         </div>
       </div>
       <div className={styles.stores}>
-        {stores.map((store, id) => (
+        {stores.slice(0, visibleCount).map((store, id) => (
           <div key={id} style={{ display: "flex", flexDirection: "column" }}>
             <div className={`${styles.cardWrapper}`}>
               <div
@@ -232,9 +210,11 @@ export const Stores = () => {
         ))}
       </div>
 
-      <p className={styles.view} onClick={hasMoreData ? handleLoadMore : null}>
-        {hasMoreData ? "View More" : "View More"}
-      </p>
+      {loading && <p role="status">Loading stores…</p>}
+      {error && <p role="alert">{error} <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></p>}
+      {!loading && stores.length > visibleCount && (
+        <button type="button" className={styles.view} onClick={() => setVisibleCount((value) => value + 10)}>View More</button>
+      )}
       <div className={styles.border} />
     </div>
   );
