@@ -108,12 +108,24 @@ function Receipt({ id, back, onSignIn }) {
     <button className={styles.secondary} onClick={() => back(group?.status)}>Return to basket</button>
   </>;
 }
+function readReturnDraft(key) {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key));
+    if (value?.expires > Date.now() && REGIONS[value.region] && ["PICKUP","DELIVERY"].includes(value.method)) return value;
+    sessionStorage.removeItem(key);
+  } catch { /* The basket is still usable when browser storage is unavailable. */ }
+  return null;
+}
 function Basket({ sampleMode, onSaved, onSignIn }) {
   const cart = useSelector(state => state.Cart.cartItems);
   const [sample, setSample] = useState(null), [sampleVersion, setSampleVersion] = useState(0);
-  const [region, setRegion] = useState(sampleMode ? "DURHAM_NC" : "SAN_DIEGO_CA");
-  const [method, setMethod] = useState("PICKUP"), [address, setAddress] = useState(""), [zip, setZip] = useState("");
-  const [offers, setOffers] = useState(null), [selected, setSelected] = useState({});
+  const draftKey = sampleMode ? "checkout-signin:sample" : "checkout-signin:basket";
+  const [returnDraft] = useState(() => readReturnDraft(draftKey));
+  const [region, setRegion] = useState(returnDraft?.region || (sampleMode ? "DURHAM_NC" : "SAN_DIEGO_CA"));
+  const [method, setMethod] = useState(returnDraft?.method || "PICKUP");
+  const [address, setAddress] = useState(returnDraft?.address || ""), [zip, setZip] = useState(returnDraft?.zip || "");
+  const [offers, setOffers] = useState(null), [selected, setSelected] = useState(returnDraft?.selected || {});
   const [quote, setQuote] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [needLogin, setNeedLogin] = useState(false);
   const [offersVersion, setOffersVersion] = useState(0);
@@ -122,7 +134,7 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     if (!sampleMode) return;
     let active = true;
     api.get("/order/checkout/sample").then(({ data }) => {
-      if (active) { setSample(data); setZip(data.postal_code); setError(""); }
+      if (active) { setSample(data); setZip(current => current || data.postal_code); setError(""); }
     }).catch(err => { if (active) setError(errorMessage(err)); });
     return () => { active = false; };
   }, [sampleMode, sampleVersion]);
@@ -132,7 +144,7 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   const itemKey = JSON.stringify([...new Set(lines.map(line => line.item))].sort());
   useEffect(() => {
     let active = true;
-    setOffers(null); setQuote(null); setSelected({});
+    setOffers(null); setQuote(null);
     const items = JSON.parse(itemKey);
     if (items.length && items.every(Boolean)) {
       setError("");
@@ -141,18 +153,33 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     } else if (items.length) setError("An older basket item is missing its catalog ID. Remove it and add it again.");
     return () => { active = false; };
   }, [itemKey, region, offersVersion]);
-  function storeFor(line, index) {
+  function storeFor(line) {
     const choices = (offers || []).filter(o => o.item === line.item);
-    if (Object.prototype.hasOwnProperty.call(selected,index)) return selected[index];
+    const picked = selected[line.item + "/" + line.store];
+    if (picked !== undefined) return choices.some(o => o.store === picked) ? picked : "";
     if (choices.some(o => o.store === line.store)) return line.store;
     return choices.length === 1 && !line.store ? choices[0].store : "";
   }
   const request = { region, method, address: method === "DELIVERY" ? address.trim() : "", postal_code: method === "DELIVERY" ? zip : "",
-    items: lines.map((line, index) => ({ item: line.item, store: storeFor(line, index), quantity: line.quantity })) };
+    items: lines.map(line => ({ item: line.item, store: storeFor(line), quantity: line.quantity })) };
   const requestKey = JSON.stringify(request);
   const latest = useRef(requestKey);
   latest.current = requestKey;
   const currentQuote = quote?.key === requestKey ? quote.data : null;
+  useEffect(() => {
+    if (!offers || returnDraft?.requestKey !== requestKey) return;
+    let active = true;
+    api.post("/order/checkout/quote", JSON.parse(requestKey)).then(({ data }) => {
+      if (active) setQuote({ key: requestKey, data });
+    }).catch(err => { if (active) setError(errorMessage(err)); });
+    return () => { active = false; };
+  }, [returnDraft, offers, requestKey]);
+  function signInWithBasket() {
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify({ region, method, zip, address, selected, requestKey, expires: Date.now() + 30 * 60000 }));
+    } catch { /* Sign-in remains available when storage is full. */ }
+    onSignIn();
+  }
   async function review(e) {
     e.preventDefault();
     if (lock.current) return;
@@ -165,12 +192,13 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   }
   async function save() {
     if (lock.current || !currentQuote) return;
-    if (!localStorage.getItem("x-auth-token")) { onSignIn(); return; }
+    if (!localStorage.getItem("x-auth-token")) { signInWithBasket(); return; }
     lock.current = true; setBusy(true); setError("");
     try {
       const { key, slot } = attemptKey(currentQuote.quote_hash);
       const { data } = await api.post("/order/createOrder", { ...request, quote_hash: currentQuote.quote_hash }, { headers: { "Idempotency-Key": key } });
       sessionStorage.setItem("checkout-slot:" + data.id, slot);
+      sessionStorage.removeItem(draftKey);
       await onSaved(data.id);
     } catch (err) {
       setError(errorMessage(err)); setNeedLogin(err.response?.status === 401);
@@ -185,7 +213,7 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     {lines.length === 0 && (!sampleMode || sample) && <p>Your basket is empty. <Link href="/marketplace">Browse the marketplace</Link></p>}
     {lines.length > 0 && <form onSubmit={review}>
       <fieldset disabled={busy} className={styles.form}>
-        <label>Fulfillment region<select value={region} onChange={e => setRegion(e.target.value)}>
+        <label>Fulfillment region<select value={region} onChange={e => { setRegion(e.target.value); setSelected({}); }}>
           {Object.entries(REGIONS).map(([v, name]) => <option key={v} value={v}>{name}</option>)}
         </select></label>
         <section><h2>Your basket</h2>
@@ -194,7 +222,7 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
             const choices = (offers || []).filter(o => o.item === line.item);
             return <div key={line.item + "-" + i} className={styles.line}>
               <strong>{choices[0]?.item_name || line.name} × {line.quantity}</strong>
-              {offers && (choices.length ? <label>Supplier<select value={storeFor(line, i)} onChange={e => setSelected({ ...selected, [i]: e.target.value })} required>
+              {offers && (choices.length ? <label>Supplier<select value={storeFor(line)} onChange={e => setSelected({ ...selected, [line.item + "/" + line.store]: e.target.value })} required>
                 <option value="">Choose a supplier</option>{choices.map(o => <option key={o.store} value={o.store}>{o.store_name} · {money(o.unit_price_cents)} each</option>)}</select></label> :
                 <p>No verified supplier offer is available in this region.</p>)}
             </div>;
@@ -211,7 +239,7 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     {error && <div className={styles.error} role="alert"><p>{error}</p>
       {sampleMode && !sample && <button className={styles.secondary} onClick={() => setSampleVersion(v => v + 1)}>Retry test basket</button>}
       {lines.length > 0 && offers === null && <button className={styles.secondary} onClick={() => setOffersVersion(v => v + 1)}>Retry suppliers</button>}
-      {needLogin && <button className={styles.secondary} onClick={onSignIn}>Sign in</button>}
+      {needLogin && <button className={styles.secondary} onClick={signInWithBasket}>Sign in</button>}
     </div>}
     {currentQuote && <><Summary quote={currentQuote} /><button className={styles.primary} disabled={busy} onClick={save}>{busy ? "Saving…" : "Save checkout and continue"}</button></>}
   </>;
