@@ -233,6 +233,9 @@ export const PopularMeals = () => {
         </div>
       </div>
       <div className={styles.stores2}>
+        {loading && !meals.length && Array.from({ length: 4 }, (_, index) => (
+          <div key={`loading-${index}`} className={styles.loadingCard} aria-hidden="true" />
+        ))}
         {meals?.map((meal, idx) => {
           return (
             <div
