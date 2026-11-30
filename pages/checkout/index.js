@@ -97,7 +97,7 @@ function Receipt({ id, back, onSignIn }) {
       <p className={styles.meta}>Checkout {id}</p>
       <p>{group.fulfillment?.method === "PICKUP" ? "Pickup" : "Delivery"} · {REGIONS[group.fulfillment?.region]}</p>
       {group.fulfillment?.address && <p>{group.fulfillment.address}, {group.fulfillment.postal_code}</p>}
-      {group.status === "DRAFT" && <p>{group.payment_configured ? "Your basket is saved. Continue to Stripe to pay for both your basket and delivery." : "Your basket is saved. Stripe test payments are awaiting setup on staging."}</p>}
+      {group.status === "DRAFT" && <p>{group.payment_configured ? "Your basket is saved. Continue to Stripe to make one payment for your basket." : "Your basket is saved. Stripe test payments are awaiting setup on staging."}</p>}
       {group.status === "PAYMENT_PENDING" && <p role="status">{state === "RETRY_PAYMENT" ? "Stripe could not confirm your payment. Retry using this checkout." : "We’ll check the same payment again. You can also return to Stripe to finish."}</p>}
       {group.status === "PAYMENT_VERIFIED" && <p>One payment covers {group.orders.length} supplier {group.orders.length === 1 ? "order" : "orders"}. Each supplier has its own order number below.</p>}
       {group.status === "PAYMENT_FAILED" && <p>Your reserved items were released. You can request a fresh quote.</p>}
@@ -222,7 +222,7 @@ export default function Checkout() {
   const onSignIn = () => router.push({ pathname: "/login", query: { returnTo: router.asPath } });
   const saved = id => router.push({ pathname: "/checkout", query: { ...(sampleMode ? { sample: "1" } : {}), purchase: id } });
   const back = status => {
-    if (["PAYMENT_FAILED", "CANCELLED", "PAYMENT_VERIFIED", "REFUNDED","DRAFT"].includes(status)) {
+    if (["PAYMENT_FAILED", "CANCELLED", "PAYMENT_VERIFIED", "REFUNDED"].includes(status)) {
       const slot = sessionStorage.getItem("checkout-slot:" + purchase);
       if (slot) localStorage.removeItem(slot);
     }
