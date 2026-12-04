@@ -1279,3 +1279,89 @@
   .buttons { flex-wrap: wrap; padding: 1rem; gap: 1rem; }
   .itemName { overflow-wrap: anywhere; }
 }
+
+/* Marketplace search: isolate controls from global button and paragraph styles. */
+.two3.marketSearch {
+  position: relative;
+  align-items: stretch;
+  padding: 0;
+  margin: 0;
+  top: auto;
+  right: auto;
+}
+.marketSearch .cats {
+  width: auto;
+  min-width: 100px;
+  min-height: 44px;
+  height: 100%;
+  padding: 8px 12px;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+  border-radius: 4px 0 0 4px;
+}
+.marketSearch .searchflex { flex: 1; width: auto; min-width: 0; }
+.marketSearch .searchboxfield { min-height: 44px; height: auto; padding: 8px 12px; }
+.marketSearch .searchboxfield input {
+  font-size: 16px;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.marketSearch .searchbtn { height: auto; min-height: 44px; width: 44px; padding: 0; border-radius: 4px; }
+.marketSearch .categories, .marketSearch .searchDropdown {
+  box-sizing: border-box;
+  top: calc(100% + 4px);
+  height: auto;
+  max-height: 45vh;
+  max-height: 45dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  margin: 0;
+  border-radius: 6px;
+  z-index: 1000;
+}
+.marketSearch .categories { width: max-content; min-width: 160px; max-width: 100%; left: 0; }
+.marketSearch .categories p, .marketSearch .list p {
+  margin: 0;
+  padding: 0;
+  line-height: normal;
+}
+.marketSearch .categories button, .marketSearch .list > p > button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #353535;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.marketSearch .categories button:hover, .marketSearch .list > p > button:hover,
+.marketSearch .categories button:focus-visible, .marketSearch .list > p > button:focus-visible {
+  background: #fff3e6;
+  color: #9a4900;
+}
+.marketSearch .searchDropdown > div + div { margin-top: 16px; }
+.marketSearch .storeTitle { margin: 0 0 8px; line-height: 1.4; font-size: 14px; }
+.marketSearch .list { padding-top: 4px; gap: 2px; }
+.marketSearch .result { gap: 8px; padding: 8px 0; }
+.marketSearch .result p { line-height: 1.5; }
+.marketSearch .result button { width: auto; max-width: 100%; min-height: 44px; height: auto; padding: 10px 16px; }
+@media (max-width: 600px) {
+  .marketSearch .cats { min-width: 0; max-width: 125px; font-size: 12px; padding: 6px 8px; }
+  .marketSearch .searchboxfield { position: static; padding: 6px 8px; }
+  .marketSearch .searchDropdown { left: 0; right: 0; width: 100%; max-height: 35vh; max-height: 35dvh; }
+}

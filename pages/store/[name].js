@@ -36,7 +36,8 @@ const IndividualStore = () => {
 
         (async () => {
             try {
-                const selectedItemId = localStorage.getItem('storeId');
+                const selectedItemId = router.query.id || localStorage.getItem('storeId');
+                if (!selectedItemId) return;
                 let store = await axios.get(`/stores/getstore/${selectedItemId}`);
                 console.log(store, 'store')
                 setProps({
@@ -50,7 +51,7 @@ const IndividualStore = () => {
         // if(props?.store && props?.store?.data && props?.store?.data.stores.length === 0){
         //     window.location.assign('/')
         // }
-    }, []);
+    }, [router.query.id]);
     console.log(props, 'hello')
     return (
         <div>

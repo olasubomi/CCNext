@@ -87,6 +87,7 @@ const GroceryPage = () => {
   const [suggestion, setSuggestionState] = useState({});
   const router = useRouter();
   const [value, setValue] = useState("");
+  const [selectionReset, setSelectionReset] = useState(0);
   const [measurement_value, setMeasurementValue] = useState("");
   const [measurement_value_1, setMeasurementValue_1] = useState("");
   const { addItemsToCart, cartItems, cartHasItem, AddSelectionToCart } =
@@ -235,6 +236,9 @@ const GroceryPage = () => {
           quantity: "",
           measurement: "",
         });
+        setValue("");
+        setMeasurementValue("");
+        setSelectionReset(n => n + 1);
         getList();
         toast.success("Item added successfully");
       } catch (error) {
@@ -255,6 +259,10 @@ const GroceryPage = () => {
         itemsToAdd.quantity,
         measurement ?? null
       );
+      setItemsToAdd({itemId:"", quantity:"", measurement:""});
+      setValue("");
+      setMeasurementValue("");
+      setSelectionReset(n => n + 1);
       getList();
       toast.success("Item added successfully");
     }
@@ -524,6 +532,7 @@ const GroceryPage = () => {
           {matches ? (
             <div className={styles.grid}>
               <DropDownSelect
+                key={"item-" + selectionReset}
                 onChange={(value) => {
                   getItem(value);
                   setValue(value);
