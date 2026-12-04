@@ -1,3 +1,4 @@
+import { usePrefetchPagination } from "../../hooks/usePrefetchPagination";
 import { useState, useEffect, useRef, useCallback } from "react";
 import axios from "../../util/Api";
 import styles from "./stores.module.css";
@@ -13,11 +14,10 @@ import { convertCurrency } from "../../actions/utils";
 import { BiSolidDownArrow } from "react-icons/bi";
 
 export const TopSellingProducts = () => {
-  const [products, setProducts] = useState([]);
   const [visibleProducts, setVisibleProducts] = useState(5);
   const [openModal, setOpenModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState({});
-  const [selectGrocery, setSelectGrocery] = useState({});
+  const [selectGrocery, setSelectGrocery] = useState([]);
   const [openList, setOpenList] = useState(false);
   const [show, setShow] = useState(false);
   const router = useRouter();
@@ -111,61 +111,21 @@ export const TopSellingProducts = () => {
     id: "",
     status: "",
   });
-  const [currentPage, setCurrentPage] = useState(1);
-  const [hasMoreData, setHasMoreData] = useState(true);
-
-  const fetchProducts = async (page, other) => {
-    try {
-      const response = await axios(`/items/${page ? page : currentPage}`, {
-        method: "GET",
-        params: {
-          type: "Product",
-          status: "Public",
-          limit: 8,
-          ...other,
-        },
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
-      const totalItems = response.data.data.count;
-
-      const allItems = response.data.data.items;
-
-      setProducts((prev) => {
-        if (page === 1) {
-          return allItems;
-        } else {
-          return [...prev, ...allItems];
-        }
-      });
-      setCurrentPage((prev) => {
-        if (page === 1) {
-          return 1;
-        } else {
-          return prev + 1;
-        }
-      });
-
-      setHasMoreData(totalItems > currentPage * 8);
-    } catch (error) {
-      console.log(error);
-    }
-  };
-
-  const loadMore = useCallback(async () => {
-    const keys = {
-      item_price: saleType.includes("For sale") ? 1 : 0,
-    };
-    if (saleType === "Show all") {
-      delete keys.item_price;
-    }
-    await fetchProducts(currentPage + 1, keys);
-  }, [currentPage, saleType]);
-
-  useEffect(() => {
-    fetchProducts(1, { item_price: 1 });
+  const [appliedFilter, setAppliedFilter] = useState("For sale");
+  const fetchPage = useCallback(async (page, filter) => {
+    const response = await axios.get(`/items/${page}`, {
+      params: {
+        type: "Product",
+        status: "Public",
+        limit: 8,
+        ...(filter === "Show all" ? {} : { item_price: filter === "For sale" ? 1 : 0 }),
+      },
+    });
+    const { items, count } = response.data.data;
+    return { items, hasMore: count > page * 8 };
   }, []);
+  const { items: products, hasMore: hasMoreData, loading, error, sectionRef, loadMore, retry } =
+    usePrefetchPagination(fetchPage, appliedFilter);
 
   const fetchGroceryList = async () => {
     try {
@@ -175,12 +135,12 @@ export const TopSellingProducts = () => {
           "Content-Type": "application/json",
         },
       });
-      setSelectGrocery(response.data.data.data);
+      setSelectGrocery(Array.isArray(response.data.data.data) ? response.data.data.data : []);
     } catch (error) { }
   };
   useEffect(() => {
-    fetchGroceryList();
-  }, []);
+    if (openList) fetchGroceryList();
+  }, [openList]);
   useEffect(() => {
     // Get the hash value from the URL
     const hash = window.location.hash;
@@ -214,7 +174,7 @@ export const TopSellingProducts = () => {
   }, []);
 
   return (
-    <div className={styles.mealContainer1}>
+    <div ref={sectionRef} className={styles.mealContainer1}>
       <div className={styles.topcontainer1}>
         <Element
           name="product"
@@ -240,7 +200,7 @@ export const TopSellingProducts = () => {
             <div ref={ref} className={styles.saleType}>
               <div className={styles.flexer}>
                 <input
-                  checked={saleType.includes("For sale")}
+                  checked={saleType === "For sale"}
                   type="radio"
                   name="for_sale_product"
                   onChange={() => handleAdd("For sale")}
@@ -270,13 +230,8 @@ export const TopSellingProducts = () => {
               </div>
               <button
                 onClick={() => {
-                  const keys = {
-                    item_price: saleType.includes("For sale") ? 1 : 0,
-                  };
-                  if (saleType === "Show all") {
-                    delete keys.item_price;
-                  }
-                  fetchProducts(1, keys);
+                  setAppliedFilter(saleType);
+                  setIsOpen(false);
                 }}
                 className={styles.saleBtn}
               >
@@ -287,6 +242,9 @@ export const TopSellingProducts = () => {
         </div>
       </div>
       <div className={styles.stores3}>
+        {loading && !products.length && Array.from({ length: 4 }, (_, index) => (
+          <div key={`loading-${index}`} className={styles.loadingCard} aria-hidden="true" />
+        ))}
         {products?.map((product, idx) => {
           return (
             <div
@@ -299,6 +257,7 @@ export const TopSellingProducts = () => {
             >
               <div className={styles.box}>
                 <img
+                  loading="lazy"
                   src={
                     product?.itemImage0
                       ? product?.itemImage0
@@ -366,9 +325,13 @@ export const TopSellingProducts = () => {
           addToCart={addItemToCart}
         />
       </div>
-      <p className={styles.view} onClick={hasMoreData ? loadMore : () => { }}>
-        View More
-      </p>
+      {loading && !products.length && <p role="status">Loading products…</p>}
+      {error && <p role="alert">{error} <button type="button" onClick={retry}>Retry</button></p>}
+      {hasMoreData && !error && (
+        <button type="button" className={styles.view} disabled={loading} onClick={loadMore}>
+          {loading ? "Loading…" : "View More"}
+        </button>
+      )}
       <div className={styles.border} />
     </div>
   );
