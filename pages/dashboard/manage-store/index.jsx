@@ -3,6 +3,7 @@ import axios from "../../../src/util/Api";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/router";
 import Head from "next/head";
+import Link from "next/link";
 import styles from "../../../src/components/dashboard/management.module.css";
 import Sidenav2 from "../../../src/components/Header/sidenav2";
 import Header from "../../../src/components/Header/Header";
@@ -56,6 +57,7 @@ const ManageStores = () => {
       <div className={empty}></div>
       <div className={center}>
         <h2>Manage Stores</h2>
+        <Link href="/dashboard/orders/orders">Supplier orders</Link>
         <div className={styles.searchStores}>
           <input type="text" name="search" placeholder="Search for store" />
           <button>Search</button>

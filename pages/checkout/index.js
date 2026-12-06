@@ -43,7 +43,9 @@ function Summary({ quote }) {
         {s.discount_cents > 0 && <div className={styles.row}><span>Discount</span><span>−{money(s.discount_cents)}</span></div>}
         <div className={styles.row}><span>Tax</span><span>{money(s.tax_cents)}</span></div>
         <div className={styles.row}><strong>Supplier total</strong><strong>{money(s.total_cents)}</strong></div>
-        {order && <p className={styles.orderId}>Order {order.id} · {order.status.replaceAll("_", " ").toLowerCase()}</p>}
+        {order && <p className={styles.orderId}>Order {order.id} · {order.status === "READY"
+          ? (quote.fulfillment?.method === "DELIVERY" ? "ready for driver pickup" : "ready for pickup")
+          : order.status.replaceAll("_", " ").toLowerCase()}</p>}
       </article>;
     })}
     <div className={styles.bill}>
@@ -105,6 +107,7 @@ function Receipt({ id, back, onSignIn }) {
       {["DRAFT","PAYMENT_PENDING"].includes(group.status) && group.payment_configured && <button onClick={pay} disabled={busy} className={styles.primary}>{busy ? "Connecting to Stripe…" : (group.status === "DRAFT" ? "Pay " + money(group.total_cents) + " with Stripe" : "Resume payment with Stripe")}</button>}
     </>}
     {(error || group?.status === "PAYMENT_PENDING") && <button className={styles.secondary} onClick={() => setVersion(v => v + 1)}>Check again</button>}
+    {!error && group?.status === "PAYMENT_VERIFIED" && <button className={styles.secondary} onClick={() => setVersion(v => v + 1)}>Refresh order status</button>}
     <button className={styles.secondary} onClick={() => back(group?.status)}>Return to basket</button>
   </>;
 }
