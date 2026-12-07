@@ -36,7 +36,7 @@ function Cart(props) {
 
   const hasItems = items?.length > 0;
 
-  const totalQuantity = `${items?.reduce((a, c) => a + c.amount, 0)} items`;
+  const totalQuantity = (items || []).reduce((a, c) => a + (Number(c.amount) || 0), 0);
   const totalPrice = items
     ?.reduce((a, c) => a + c.price * c.amount, 0)
     .toFixed(2);
@@ -102,7 +102,7 @@ function Cart(props) {
               />
               <label onClick={props.closeCart}>Back</label>
             </div>
-            <h2 style={{ fontWeight: "1000px", fontSize: "3.5rem" }}>Cart</h2>
+            <h2 style={{ fontWeight: "1000px", fontSize: "3.5rem" }}>Cart ({totalQuantity})</h2>
           </div>
           {!mobileScreen ? (
             <div className={indexStyles.cartHeader}>
@@ -144,10 +144,10 @@ function Cart(props) {
           <div className={indexStyles.couponPrice}>
             <div className={indexStyles.priceRow}>
               <div className={indexStyles.mainPrice}>
-                <label>Estimated item subtotal</label>
+                <label>Estimated item subtotal (before tax and delivery)</label>
 
                 <label>
-                  {`${Number(totalPrice) == "NAN" ? 0 : Number(totalPrice)} `}{" "}
+                  {Number.isFinite(Number(totalPrice)) ? Number(totalPrice).toFixed(2) : "—"}
                 </label>
               </div>
               <div className={indexStyles.checkoutButton}>

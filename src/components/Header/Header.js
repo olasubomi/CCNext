@@ -424,7 +424,7 @@ function Header(props) {
                               right: "2px",
                             }}
                           >
-                            {items?.length > 0 ? items.length : 0}
+                            {(items || []).reduce((total, item) => total + (Number(item.amount) || 0), 0)}
                           </span>
                         </div>
                       )}
@@ -454,7 +454,7 @@ function Header(props) {
                               right: "2px",
                             }}
                           >
-                            {items?.length > 0 ? items.length : 0}
+                            {(items || []).reduce((total, item) => total + (Number(item.amount) || 0), 0)}
                           </span>
                         </div>
                       )}
