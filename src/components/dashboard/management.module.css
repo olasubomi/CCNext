@@ -634,6 +634,13 @@ cursor: pointer;
   color: #fff;
   border-radius: 5px;
 }
+.inventoryLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: #186438;
+  text-decoration: underline;
+}
 .searchStores {
   width: 50%;
   margin: -3rem auto;
