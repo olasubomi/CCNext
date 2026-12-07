@@ -404,3 +404,8 @@
         font-size: 10px;
     }
 }
+/* Keep the subtotal readable at every viewport width. */
+.priceRow { width: 100%; gap: 16px; }
+.mainPrice { flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
+.mainPrice > label { width: auto; height: auto; line-height: 1.4; }
+.checkoutButton { flex-wrap: wrap; }
