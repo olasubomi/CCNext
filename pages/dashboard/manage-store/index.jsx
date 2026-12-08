@@ -19,6 +19,9 @@ import moment from "moment";
 
 const ManageStores = () => {
   const [allStores, setAllStores] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const router = useRouter();
   const fetchOneUserStore = async () => {
     try {
@@ -30,10 +33,10 @@ const ManageStores = () => {
         },
       });
       console.log(response.data.data, "one store");
-      setAllStores(response.data.data);
+      setAllStores(Array.isArray(response.data.data) ? response.data.data : []);
     } catch (error) {
-      console.log(error);
-    }
+      setError("Unable to load your stores. Please sign in again or retry.");
+    } finally { setLoading(false); }
   };
   useEffect(() => {
     fetchOneUserStore();
@@ -61,21 +64,26 @@ const ManageStores = () => {
           <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
         </div>
         <div className={styles.searchStores}>
-          <input type="text" name="search" placeholder="Search for store" />
-          <button>Search</button>
+          <input type="search" name="search" placeholder="Search for store" aria-label="Search for store" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <h5 className={styles.title}>Stores</h5>
         <div className={styles.choose_store}>
           <p>Choose a Store to manage</p>
           <div className={styles.allStores}>
-            {allStores.map((elem) => (
+            {loading && <p>Loading stores…</p>}
+            {error && <p role="alert">{error}</p>}
+            {!loading && !error && !allStores.length && <p>No stores assigned to your account.</p>}
+            {allStores.filter(elem => (elem.store_name || "").toLowerCase().includes(search.trim().toLowerCase())).map((elem) => (
               <div
+                key={elem._id}
                 className={styles.one_store}
                 onClick={() =>
                   router.push(`/dashboard/management?storeId=${elem._id}`)
                 }
               >
                 <img
+                  alt={elem.store_name || "Store"}
+                  onError={event => { const image = event.currentTarget; if (!image.dataset.fallback) { image.dataset.fallback = "true"; image.src = "/assets/store_pics/no-image-store.png"; } }}
                   src={
                     elem.background_picture
                       ? elem.background_picture
