@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import Head from "next/head";
+import Link from "next/link";
 import Sidenav2 from "../../src/components/Header/sidenav2";
 import Header from "../../src/components/Header/Header";
 import SideNav from "../../src/components/Header/sidenav";
@@ -562,6 +563,7 @@ const Management = () => {
       <div className={empty}></div>
       <div className={center}>
         <div>
+          <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
           {open && <ModalPopup setOpen={setOpen} />}
           {openModal && (
             <FormModal

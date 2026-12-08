@@ -1,0 +1,136 @@
+.page {
+  box-sizing: border-box;
+  width: min(100%, 58rem);
+  margin: 0 auto;
+  padding: 2rem 1rem 6rem;
+  color: #252525;
+}
+
+.page a {
+  color: #186438;
+  text-decoration: underline;
+}
+
+.page h1,
+.section {
+  margin-top: 1.5rem;
+}
+
+.page h1 {
+  font-size: clamp(1.65rem, 4vw, 2.4rem);
+}
+
+.store,
+.form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.store {
+  width: min(100%, 24rem);
+  margin-top: 1.5rem;
+}
+
+.page input,
+.page select,
+.page button {
+  border: 1px solid #817c73;
+  border-radius: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  background: white;
+  color: inherit;
+}
+
+.page input,
+.page select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
+.page button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.page .primary {
+  border-color: #186438;
+  background: #186438;
+  color: white;
+}
+
+.page .secondary {
+  background: #fff;
+}
+
+.heading,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.heading {
+  justify-content: space-between;
+}
+
+.form,
+.offer {
+  padding: 1rem;
+  border: 1px solid #d6d1c8;
+  border-radius: 0.5rem;
+}
+
+.form {
+  margin: 1rem 0;
+}
+
+.form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.search {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.catalog p:empty {
+  display: none;
+}
+
+.error {
+  color: #9b281b;
+}
+
+.offers {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.offer h3 {
+  overflow-wrap: anywhere;
+}
+
+.offer dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.offer dd {
+  margin: 0;
+}
