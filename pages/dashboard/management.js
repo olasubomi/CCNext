@@ -565,7 +565,7 @@ const Management = () => {
       <div className={empty}></div>
       <div className={center}>
         <div>
-          <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
+          <Link className={styles.inventoryLink} href={{pathname:"/dashboard/manage-store/inventory",query:{storeId}}}>Purchasing inventory</Link>
           {open && <ModalPopup setOpen={setOpen} />}
           {openModal && (
             <FormModal
