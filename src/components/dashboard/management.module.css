@@ -679,18 +679,21 @@ cursor: pointer;
   box-shadow: 0px 4px 5px 0px rgba(0, 0, 0, 0.05);
 }
 .one_store {
-  width: auto;
-  height: 180px;
+  min-width: 0;
+  height: auto;
+  overflow: hidden;
   border-radius: 8px;
   background: #fff;
   box-shadow: 0px 4px 4px 0px rgba(0, 0, 0, 0.04);
 }
 .one_store img {
+  display: block;
   width: 100%;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   object-position: center;
-  height: 120px;
-  border-radius: 7px 7px 0px 0px;
+  background: #f5f5f5;
+  border-radius: 7px 7px 0 0;
 }
 .allStores {
   display: flex;
