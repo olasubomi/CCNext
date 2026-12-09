@@ -283,8 +283,10 @@ const DashboardHomePage = (props) => {
                       <p onClick={() => toggleMode("admin")}>Admin</p>
                     )}
                     <p onClick={() => toggleMode("customer")}>Customer</p>
-                    {roles.includes("supplier") && (
+                    {roles.includes("supplier") ? (
                       <p onClick={() => toggleMode("supplier")}>Supplier</p>
+                    ) : (
+                      <p onClick={() => { toggleChangeType(); router.push("/dashboard/createstore"); }}>Become a Supplier</p>
                     )}
                     {allowedModes.includes("driver") ? <p onClick={() => toggleMode("driver")}>Driver</p> : <p onClick={() => { toggleChangeType(); router.push("/dashboard/userprofile?driverRegistration=1"); }}>Become a Driver</p>}
                   </div>
