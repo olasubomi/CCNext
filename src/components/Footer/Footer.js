@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import React, { useCallback, useState } from "react";
+import { useSelector } from "react-redux";
 import img_logo from "../../../public/assets/logos/CC_Logo_no_bg.png"
 import styles from './Footer.module.css'
 import facebookImg from "../../../public/assets/icons/Facebook+Icon+Black 1.png";
@@ -12,6 +13,7 @@ import { toast } from "react-toastify";
 const Footer = ({
   footer = 'shape 1'
 }) => {
+  const signedIn = useSelector(state => Boolean(state.Auth?.isAuthenticated && state.Auth?.authUser?._id));
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const subscribeToOurNewsLetter = useCallback(async () => {
@@ -137,7 +139,7 @@ const Footer = ({
                   Partners
                 </li>
               </Link>
-              <Link href="/dashboard/createstore" className={styles.footer_row_2_navigation_link}>
+              <Link href={signedIn ? "/dashboard/createstore" : "/login?returnTo=%2Fdashboard%2Fcreatestore"} className={styles.footer_row_2_navigation_link}>
                 <li className={styles.footer_row_2_navigation_list}>Sell on Chop Chow</li>
               </Link>
               <Link href="/termsofservice" className={styles.footer_row_2_navigation_link} target="_blank">
