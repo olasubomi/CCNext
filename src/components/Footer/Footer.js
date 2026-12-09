@@ -137,6 +137,9 @@ const Footer = ({
                   Partners
                 </li>
               </Link>
+              <Link href="/dashboard/createstore" className={styles.footer_row_2_navigation_link}>
+                <li className={styles.footer_row_2_navigation_list}>Sell on Chop Chow</li>
+              </Link>
               <Link href="/termsofservice" className={styles.footer_row_2_navigation_link} target="_blank">
 
                 <li className={styles.footer_row_2_navigation_list}>
