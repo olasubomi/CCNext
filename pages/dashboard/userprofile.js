@@ -97,6 +97,9 @@ const AntSwitch = styled(Switch)(({ theme }) => ({
 
 const UserProfile = (props) => {
   const router = useRouter();
+  const accountRoles = Array.isArray(props.auth.authUser?.user_type) ? props.auth.authUser.user_type : typeof props.auth.authUser?.user_type === "string" ? [props.auth.authUser.user_type] : [];
+  const driverRegistration = router.query.driverRegistration === "1";
+  const showDriverProfile = driverRegistration || accountRoles.includes("driver");
   const [status, setStatusState] = useState("");
   const [message, setMessageState] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
@@ -659,7 +662,7 @@ const UserProfile = (props) => {
                     Billing Address
                   </Link>
                 </div>
-                {props.auth.authUser.user_type === 'driver' &&
+                {showDriverProfile &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#car-details' >
                       Car Details
@@ -676,21 +679,21 @@ const UserProfile = (props) => {
                     Notification
                   </Link>
                 </div>
-                {(props.auth.authUser.user_type === 'supplier' || props.auth.authUser.user_type === 'customer') &&
+                {(accountRoles.includes("supplier") || accountRoles.includes("customer")) &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#food-preference' >
                       Food Preference
                     </Link>
                   </div>
                 }
-                {(props.auth.authUser.user_type === 'driver' || props.auth.authUser.user_type === 'customer') &&
+                {(showDriverProfile || accountRoles.includes("customer")) &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#upgrade-chopChow-plan'>
                       Upgrade ChopChow Plan
                     </Link>
                   </div>
                 }
-                {props.auth.authUser.user_type === 'driver' &&
+                {showDriverProfile &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#working-hours'>
                       Working Hours
@@ -702,7 +705,7 @@ const UserProfile = (props) => {
                     Account Type
                   </Link>
                 </div>
-                {props.auth.authUser.user_type !== 'admin' &&
+                {props.auth.authUser.super_app_admin !== true &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#close-account' >
                       Close Account
@@ -997,7 +1000,7 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {props.auth.authUser.user_type === "driver" && (
+                {showDriverProfile && (
                   <div
                     id="car-details"
                     className={styles.profile_basic_info_con}
@@ -1266,7 +1269,7 @@ const UserProfile = (props) => {
                         <div className={styles.profile_notification}>
                           <h3>Receive notification for all order activities</h3>
                         </div>
-                        {props.auth.authUser.user_type !== "driver" && (
+                        {!showDriverProfile && (
                           <div className={styles.profile_notification}>
                             <h3>When someone comment on your product</h3>
                           </div>
@@ -1300,8 +1303,8 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {(props.auth.authUser.user_type === "supplier" ||
-                  props.auth.authUser.user_type === "customer") && (
+                {(accountRoles.includes("supplier") ||
+                  accountRoles.includes("customer")) && (
                     <div
                       id="food-preference"
                       className={styles.profile_basic_info_con}
@@ -1560,8 +1563,8 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {(props.auth.authUser.user_type === "driver" ||
-                  props.auth.authUser.user_type === "customer") && (
+                {(showDriverProfile ||
+                  accountRoles.includes("customer")) && (
                     <div
                       id="upgrade-chopChow-plan"
                       className={styles.profile_basic_info_con}
@@ -1579,7 +1582,7 @@ const UserProfile = (props) => {
                     </div>
                   )}
 
-                {props.auth.authUser.user_type === "driver" && (
+                {showDriverProfile && (
                   <div
                     id="working-hours"
                     className={styles.profile_basic_info_con}
@@ -1719,11 +1722,11 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {props.auth.authUser.user_type !== "admin" && (
+                {props.auth.authUser.super_app_admin !== true && (
                   <div className={styles.line}></div>
                 )}
 
-                {props.auth.authUser.user_type !== "admin" && (
+                {props.auth.authUser.super_app_admin !== true && (
                   <div
                     id="close-account"
                     className={styles.profile_basic_info_con}
