@@ -46,6 +46,7 @@ import {
   suggestion_form_label,
 } from "../../src/components/suggestionPages/suggestion.module.css";
 import { toast } from "react-toastify";
+import GooglePlacesAutocomplete from "../../src/components/dashboard/googleplacesautocomplete";
 
 const AntSwitch = styled(Switch)(({ theme }) => ({
   width: 58,
@@ -100,7 +101,8 @@ const UserProfile = (props) => {
   const accountRoles = Array.isArray(props.auth.authUser?.user_type) ? props.auth.authUser.user_type : typeof props.auth.authUser?.user_type === "string" ? [props.auth.authUser.user_type] : [];
   const driverRegistration = router.query.driverRegistration === "1";
   const showDriverProfile = driverRegistration || accountRoles.includes("driver");
-  const [driverRegions, setDriverRegions] = useState("");
+  const [driverRegions, setDriverRegions] = useState(null);
+  const selectedRegions = driverRegions ?? (Array.isArray(props.auth.authUser?.driver_order_regions) ? props.auth.authUser.driver_order_regions : []);
   const [applicationStatus, setApplicationStatus] = useState(null);
   const [submittingDriver, setSubmittingDriver] = useState(false);
   const [driverError, setDriverError] = useState("");
@@ -110,7 +112,7 @@ const UserProfile = (props) => {
     setSubmittingDriver(true);
     setDriverError("");
     try {
-      const regions = driverRegions.split(",").map(x => x.trim()).filter(Boolean);
+      const regions = selectedRegions;
       await axios.put("/user/updateuserprofile/" + props.auth.authUser._id, {driver_order_regions: regions});
       const response = await axios.post("/user/driver-application", {});
       setApplicationStatus(response.data.driver_status);
@@ -665,9 +667,14 @@ const UserProfile = (props) => {
           <p>Status: {currentDriverStatus.replaceAll("_"," ")}</p>
           {["NOT_REGISTERED","REJECTED"].includes(currentDriverStatus) && <>
             <p>Save your car details and working hours below before submitting.</p>
-            <label htmlFor="driver-regions">Service cities (comma separated)</label>
-            <input id="driver-regions" value={driverRegions} onChange={e => setDriverRegions(e.target.value)} />
-            <button type="button" disabled={submittingDriver || !driverRegions.trim()} onClick={submitDriverApplication}>{submittingDriver ? "Submitting..." : "Submit driver application"}</button>
+            <p>Preferred service cities</p>
+            <GooglePlacesAutocomplete cityOnly handleValueChange={(label, placeId, lat, lng, zip, country, state, city) => {
+              if (!city || !state || !country) { setDriverError("Select a city with a state or region and country."); return; }
+              setDriverError("");
+              setDriverRegions([...new Set([...selectedRegions, [city,state,country].join(", ")])]);
+            }} />
+            <ul>{selectedRegions.map(region => <li key={region}>{region} <button type="button" aria-label={`Remove ${region}`} onClick={() => setDriverRegions(selectedRegions.filter(x => x !== region))}>Remove</button></li>)}</ul>
+            <button type="button" disabled={submittingDriver || !selectedRegions.length} onClick={submitDriverApplication}>{submittingDriver ? "Submitting..." : "Submit driver application"}</button>
           </>}
           {driverError && <p role="alert">{driverError}</p>}
         </section>}
