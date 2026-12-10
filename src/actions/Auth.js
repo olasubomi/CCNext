@@ -117,9 +117,7 @@ export const userSignIn = (email, password, remember, callback) => {
           dispatch({ type: IS_VERIFIED, payload: true });
           toast.success("Login Successful", { toastId: customId });
         } else {
-          toast.success(
-            "Kindly Verify your account, so as to login successfully"
-          );
+          toast.warning("Your account needs verification. Open Profile Settings to verify your account.");
         }
 
         //toast.success(data.data.message);
@@ -311,7 +309,7 @@ export const forgotPassword = (email) => async (dispatch) => {
   try {
     await axios.post("/user/forgotpassword", { email });
     dispatch({ type: FETCH_SUCCESS, payload: "Reset email requested" });
-    return { ok: true, message: "A password reset link has been sent. Please check your inbox and spam folder." };
+    return { ok: true, message: "If an account exists with this email address, you will receive a password reset link. Please check your inbox and spam folder." };
   } catch (err) {
     const message = "Unable to send the reset email right now. Please try again later.";
     dispatch({ type: FETCH_ERROR, payload: message });
