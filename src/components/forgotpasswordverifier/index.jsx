@@ -41,7 +41,7 @@ console.log(title)
           </IconButton>
           <div className='verification'>
           <div className='withbg' >  {status === 'success' ? <img className='success-img' src="/assets/signup/15179-confirm-popup 1.svg" alt="Signup" /> : <img className='success-img' src="/assets/signup/15179-confirm-popup 1.svg" alt="Signup" style={{color: 'red'}} /> }  </div>
-            <h3>{status === 'success' ? 'Reset Link Sent' : 'Unable to Send Reset Email'}</h3>
+            <h3>{status === 'success' ? 'Password Reset Requested' : 'Unable to Send Reset Email'}</h3>
             <p>{message } </p>
            
  
