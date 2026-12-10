@@ -102,6 +102,10 @@ const UserProfile = (props) => {
   const driverRegistration = router.query.driverRegistration === "1";
   const showDriverProfile = driverRegistration || accountRoles.includes("driver");
   const [driverRegions, setDriverRegions] = useState(null);
+  const [registrationJurisdiction, setRegistrationJurisdiction] = useState(null);
+  const [insuranceJurisdiction, setInsuranceJurisdiction] = useState(null);
+  const registrationState = registrationJurisdiction ?? props.auth.authUser?.driver_vehicle_registration_jurisdiction ?? "";
+  const insuranceState = insuranceJurisdiction ?? props.auth.authUser?.driver_insurance_jurisdiction ?? "";
   const selectedRegions = driverRegions ?? (Array.isArray(props.auth.authUser?.driver_order_regions) ? props.auth.authUser.driver_order_regions : []);
   const [applicationStatus, setApplicationStatus] = useState(null);
   const [submittingDriver, setSubmittingDriver] = useState(false);
@@ -113,7 +117,7 @@ const UserProfile = (props) => {
     setDriverError("");
     try {
       const regions = selectedRegions;
-      await axios.put("/user/updateuserprofile/" + props.auth.authUser._id, {driver_order_regions: regions});
+      await axios.put("/user/updateuserprofile/" + props.auth.authUser._id, {driver_order_regions: regions, driver_vehicle_registration_jurisdiction: registrationState.trim(), driver_insurance_jurisdiction: insuranceState.trim()});
       const response = await axios.post("/user/driver-application", {});
       setApplicationStatus(response.data.driver_status);
       await props.getUser(props.auth.authUser._id);
@@ -667,6 +671,11 @@ const UserProfile = (props) => {
           <p>Status: {currentDriverStatus.replaceAll("_"," ")}</p>
           {["NOT_REGISTERED","REJECTED"].includes(currentDriverStatus) && <>
             <p>Save your car details and working hours below before submitting.</p>
+            <label htmlFor="vehicle-registration-state">Vehicle registration state or jurisdiction (include country)</label>
+            <input id="vehicle-registration-state" value={registrationState} onChange={e => setRegistrationJurisdiction(e.target.value)} placeholder="California, United States" />
+            <label htmlFor="insurance-state">Insurance policy state or jurisdiction (include country)</label>
+            <input id="insurance-state" value={insuranceState} onChange={e => setInsuranceJurisdiction(e.target.value)} placeholder="California, United States" />
+            <p>Insurance coverage for delivery work must be verified separately.</p>
             <p>Preferred service cities</p>
             <GooglePlacesAutocomplete cityOnly handleValueChange={(label, placeId, lat, lng, zip, country, state, city) => {
               if (!city || !state || !country) { setDriverError("Select a city with a state or region and country."); return; }
@@ -674,7 +683,7 @@ const UserProfile = (props) => {
               setDriverRegions([...new Set([...selectedRegions, [city,state,country].join(", ")])]);
             }} />
             <ul>{selectedRegions.map(region => <li key={region}>{region} <button type="button" aria-label={`Remove ${region}`} onClick={() => setDriverRegions(selectedRegions.filter(x => x !== region))}>Remove</button></li>)}</ul>
-            <button type="button" disabled={submittingDriver || !selectedRegions.length} onClick={submitDriverApplication}>{submittingDriver ? "Submitting..." : "Submit driver application"}</button>
+            <button type="button" disabled={submittingDriver || !selectedRegions.length || !registrationState.trim() || !insuranceState.trim()} onClick={submitDriverApplication}>{submittingDriver ? "Submitting..." : "Submit driver application"}</button>
           </>}
           {driverError && <p role="alert">{driverError}</p>}
         </section>}
