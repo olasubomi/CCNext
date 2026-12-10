@@ -75,7 +75,6 @@ const SuggestedMeals = (props) => {
   const [openModal, setOpenModalState] = useState(false);
   const [openModal2, setOpenModal2State] = useState(false);
   const [statusType, setStatusTypeState] = useState("");
-  const [storeStatus, setStoreStatus] = useState("");
   const [page, setPageState] = useState(1);
   const [pages, setPagesState] = useState(1);
   const [ingredientsStringSyntax, setIngredientsString] = useState([]);
@@ -462,25 +461,31 @@ const SuggestedMeals = (props) => {
   };
   const updateStoreStatus = async (type, storeId) => {
     try {
-      setStoreStatus(type);
-      const res = await axios.put(`/stores/updatestore/${storeId}`, {
+      const { data } = await axios.patch(`/stores/moderation/${storeId}/status`, {
         status: type,
       });
-      toggleChangeStoreStatus();
+      setChangeStoreStatus(false);
       getAllStores();
       toast.success("Status successfully updated");
-    } catch (e) {
-      console.log(e, "errr");
+      return data.data.supplier;
+    } catch (error) {
+      const status = error.response?.status;
+      toast.error(status === 401 || status === 403
+        ? "Only a verified platform administrator can change store status."
+        : "Could not update store status. Please try again.");
+      return null;
     }
   };
 
   const deleteStore = async (id) => {
     try {
-      const resp = await axios.delete(`/stores/deletestore/${id}`);
+      await axios.delete(`/stores/deletestore/${id}`);
       toast.success("Store deleted successfully");
       getAllStores();
-    } catch (e) {
-      console.log(e);
+    } catch (error) {
+      toast.error(error.response?.status === 409
+        ? "Store deletion is currently paused."
+        : "Could not delete the store.");
     }
   };
 
@@ -780,7 +785,7 @@ const SuggestedMeals = (props) => {
     setChangeStatusState(!changeStatus);
   }
   function toggleChangeStoreStatus() {
-    setChangeStoreStatus(!changeStoreStatus);
+    setChangeStoreStatus((open) => !open);
   }
 
   const handleStatusType = async (type, id) => {
@@ -1838,13 +1843,10 @@ const SuggestedMeals = (props) => {
                           )}
                           {searchType === "Store" && (
                             <SuggestedStores
-                              setStoreStatus={setStoreStatus}
-                              storeStatus={storeStatus}
                               changeStoreStatus={changeStoreStatus}
                               toggleChangeStoreStatus={toggleChangeStoreStatus}
                               allstores={allStores}
                               filteredStores={filteredStores}
-                              setFilteredStores={setFilteredStores}
                               handleFilterStores={handleFilterStores}
                               deleteStore={deleteStore}
                               updateStoreStatus={updateStoreStatus}
