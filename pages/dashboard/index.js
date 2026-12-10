@@ -286,7 +286,7 @@ const DashboardHomePage = (props) => {
                     {roles.includes("supplier") && (
                       <p onClick={() => toggleMode("supplier")}>Supplier</p>
                     )}
-                    {allowedModes.includes("driver") ? <p onClick={() => toggleMode("driver")}>Driver</p> : <p onClick={() => { toggleChangeType(); router.push("/dashboard/userprofile?driverRegistration=1"); }}>Become a Driver</p>}
+                    {allowedModes.includes("driver") ? <p onClick={() => toggleMode("driver")}>Driver</p> : <p onClick={() => { toggleChangeType(); router.push("/dashboard/userprofile?driverRegistration=1"); }}>{account?.driver_status === "PENDING" ? "Driver Application — Under Review" : account?.driver_status === "SUSPENDED" ? "Driver Application — Suspended" : "Become a Driver"}</p>}
                   </div>
                 )}
               </div>
