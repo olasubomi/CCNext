@@ -2,7 +2,7 @@ name: Staging QA account login
 
 on:
   push:
-    branches: [qa/staging-account-credentials]
+    branches: [qa/staging-account-credentials, qa/staging-store-access]
     paths:
       - .github/workflows/staging-qa-login.yml
       - qa/staging-login.cjs
@@ -17,7 +17,10 @@ concurrency:
 
 jobs:
   login:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-account-credentials'
+    if: >-
+      github.repository == 'olasubomi/CCNext' &&
+      (github.ref == 'refs/heads/qa/staging-account-credentials' ||
+      github.ref == 'refs/heads/qa/staging-store-access')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -37,6 +40,7 @@ jobs:
           DEBUG_FILE: ''
           NODE_DEBUG: ''
           PWDEBUG: '0'
+          QA_STORE_READS: ${{ github.ref == 'refs/heads/qa/staging-store-access' }}
           QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
           QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
           QA_SUPPLIER_LOGIN: ${{ secrets.QA_SUPPLIER_EMAIL }}

@@ -37,7 +37,33 @@ function readAccounts() {
   });
 }
 
-async function responseResult(response, page) {
+async function countStores(path, field, token) {
+  try {
+    const response = await fetch(API + path, {
+      method: "GET",
+      headers: { Accept: "application/json", Authorization: "Bearer " + token },
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    if (response.status === 401 || response.status === 403) return "Access denied";
+    if (!response.ok) return "Read error";
+    const body = await response.json();
+    return Array.isArray(body?.[field]) ? String(body[field].length) : "Read error";
+  } catch {
+    return "Read error";
+  }
+}
+
+async function readStoreScope({ user, token }) {
+  const id = user?._id;
+  // Check only the signed-in account's listing, never a caller-supplied account.
+  const existing = typeof id === "string" && /^[a-f0-9]{24}$/i.test(id)
+    ? countStores("/api/stores/user/" + id, "data", token)
+    : "Read error";
+  return Promise.all([existing, countStores("/api/stores/inventory-v2/managed-stores", "stores", token)]);
+}
+
+async function responseResult(response, page, onVerified) {
   const status = response.status();
   if (status >= 500 || status === 429) return RESULT.server;
   let body;
@@ -56,6 +82,7 @@ async function responseResult(response, page) {
     () => Boolean(localStorage.getItem("x-auth-token")), null, { timeout: 5_000 }
   );
   await session.dispose();
+  await onVerified?.(body.data);
   return RESULT.success;
 }
 
@@ -76,7 +103,7 @@ async function forwardWithoutRedirects(route) {
   }
 }
 
-async function checkLogin(browser, { login, password }) {
+async function checkLogin(browser, { login, password }, onVerified) {
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
   let submitting = false;
   let loginSent = false;
@@ -124,7 +151,7 @@ async function checkLogin(browser, { login, password }) {
     } catch {
       return loginSent ? RESULT.server : RESULT.unexpected;
     }
-    return await responseResult(response, page);
+    return await responseResult(response, page, onVerified);
   } catch {
     return RESULT.unexpected;
   } finally {
@@ -134,6 +161,7 @@ async function checkLogin(browser, { login, password }) {
 
 async function run() {
   const accounts = readAccounts();
+  const auditStores = process.env.QA_STORE_READS === "true";
   let browser;
   try {
     if (accounts.some(({ login, password }) => login && password)) {
@@ -147,9 +175,11 @@ async function run() {
   try {
     for (const account of accounts) {
       let result;
+      let storeScope = ["Not run", "Not run"];
+      const onVerified = auditStores ? async session => { storeScope = await readStoreScope(session); } : undefined;
       if (account.login && account.password) {
         try {
-          result = browser ? await checkLogin(browser, account) : RESULT.unexpected;
+          result = browser ? await checkLogin(browser, account, onVerified) : RESULT.unexpected;
         } catch {
           result = RESULT.unexpected;
         }
@@ -157,19 +187,23 @@ async function run() {
         const missing = [!account.login && "login email", !account.password && "password"].filter(Boolean);
         result = `${RESULT.missing} (${missing.join(", ")})`;
       }
-      rows.push([account.name, result]);
+      rows.push([account.name, result, ...(auditStores ? storeScope : [])]);
       if (process.env.GITHUB_ACTIONS === "true") {
         console.log(`::notice file=qa/staging-login.cjs,title=Staging QA login - ${account.name}::${result}`);
+        if (auditStores) {
+          console.log(`::notice file=qa/staging-login.cjs,title=Staging store access - ${account.name}::Existing storefronts: ${storeScope[0]}. Purchasing assignments: ${storeScope[1]}.`);
+        }
       } else {
         console.log(`QA_LOGIN_RESULT | ${account.name} | ${result}`);
       }
     }
     if (process.env.GITHUB_STEP_SUMMARY) {
-      const table = ["## Staging QA login", "", "| Account | Result |", "| --- | --- |",
-        ...rows.map(([account, result]) => `| ${account} | ${result} |`)];
+      const columns = ["Account", "Login result", ...(auditStores ? ["Existing storefronts", "Purchasing assignments"] : [])];
+      const tableRow = cells => `| ${cells.join(" | ")} |`;
+      const table = ["## Staging QA login", "", tableRow(columns), tableRow(columns.map(() => "---")), ...rows.map(tableRow)];
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, table.join("\n") + "\n");
     }
-    if (rows.some(([, result]) => result !== RESULT.success)) process.exitCode = 1;
+    if (rows.some(([, result, ...scope]) => result !== RESULT.success || scope.includes("Read error"))) process.exitCode = 1;
   } finally {
     await browser?.close();
   }
