@@ -55,6 +55,7 @@ import { debounce } from "lodash";
 
 const SuggestedMeals = (props) => {
   const router = useRouter();
+  const selectedUserType = useSelector((state) => state.userType.selectedUserType);
   const [addPublicMeal, setAddPublicMeal] = useState();
   const [searchType, setSearchType] = useState("Meal");
   const [searchOption, setSearchOption] = useState();
@@ -112,6 +113,7 @@ const SuggestedMeals = (props) => {
   const [allMeasurement, setAllMeasurement] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
   const [allStores, setAllStores] = useState([]);
+  const [storeListError, setStoreListError] = useState("");
   const [filter, setFilter] = useState({
     item_type: false,
     first_letter: false,
@@ -139,8 +141,8 @@ const SuggestedMeals = (props) => {
   }, [props.Auth, filteredCat]);
 
   useEffect(() => {
-    getAllStores();
-  }, [props.auth, filteredStores]);
+    if (selectedUserType === "admin" && searchType === "Store") getAllStores();
+  }, [props.auth, filteredStores, selectedUserType, searchType]);
 
   const getUserItems = (newPage, item_name = "") => {
     if (selectedUserType) {
@@ -412,52 +414,33 @@ const SuggestedMeals = (props) => {
       console.log(e);
     }
   };
-  const getAllStores = async (newPage, name) => {
+  const getAllStores = async (nextPage = storePage, name = searchSuggestedSuggestion) => {
     try {
-      const params_ = {};
-
-      for (let entry in filteredStores) {
-        params_[entry] = filteredStores[entry];
-      }
-      if (name) {
-        params_.store_key = name;
-      }
-      const resp = await axios.get(
-        `/stores/getallstores/${newPage ? newPage : storePage}`,
+      const { data } = await axios.get(
+        `/stores/moderation/list/${nextPage}`,
         {
-          params: params_,
+          params: { ...filteredStores, store_key: name },
         }
       );
-      if (Array.isArray(resp?.data?.data.products)) {
-        setAllStores(resp?.data?.data.products);
-
-        setStorePages(Math.ceil(resp.data.data.count / 10));
-      }
-    } catch (e) {
-      console.log("err", e);
+      setAllStores(data.data.products);
+      setStorePages(Math.max(1, Math.ceil(data.data.count / 10)));
+      setStorePage(nextPage);
+      setStoreListError("");
+    } catch (error) {
+      setAllStores([]);
+      const status = error.response?.status;
+      setStoreListError(status === 401 || status === 403
+        ? "Only a verified platform administrator can review stores."
+        : "Could not load stores for review.");
     }
   };
 
   const handleStoreNext = (lastPage = false) => {
-    if (storePage !== storePages) {
-      getAllStores(lastPage ? storePages : storePage + 1);
-      if (lastPage) {
-        setStorePage(storePage);
-      } else {
-        setStorePage((prev) => prev + 1);
-      }
-    }
+    if (storePage < storePages) getAllStores(lastPage ? storePages : storePage + 1);
   };
 
   const handleStorePrev = (lastPage = false) => {
-    if (storePage !== 1) {
-      getAllStores(lastPage ? 1 : storePage - 1);
-      if (lastPage) {
-        setStorePage(1);
-      } else {
-        setStorePage((prev) => prev - 1);
-      }
-    }
+    if (storePage > 1) getAllStores(lastPage ? 1 : storePage - 1);
   };
   const updateStoreStatus = async (type, storeId) => {
     try {
@@ -538,7 +521,7 @@ const SuggestedMeals = (props) => {
     if (searchType === "Item") {
       getUserItems(0, searchSuggestedSuggestion);
     } else if (searchType === "Store") {
-      getAllStores(0, searchSuggestedSuggestion);
+      getAllStores(1);
     } else if (searchType === "Category") {
       getAllCategories(0, searchSuggestedSuggestion);
     } else if (searchType === "Description") {
@@ -1380,10 +1363,6 @@ const SuggestedMeals = (props) => {
     }
   };
   // console.log(suggestion.prepime, 'prep time not showing')
-  const selectedUserType = useSelector(
-    (state) => state.userType.selectedUserType
-  );
-
   return (
     <div className={container + " " + col2}>
       <div className="alert">
@@ -1841,7 +1820,9 @@ const SuggestedMeals = (props) => {
                               handleCatFilter={handleCatFilter}
                             />
                           )}
-                          {searchType === "Store" && (
+                          {searchType === "Store" && (storeListError ? (
+                            <p role="alert">{storeListError}</p>
+                          ) : (
                             <SuggestedStores
                               changeStoreStatus={changeStoreStatus}
                               toggleChangeStoreStatus={toggleChangeStoreStatus}
@@ -1853,7 +1834,7 @@ const SuggestedMeals = (props) => {
                               openStoreSuggestion={openStoreSuggestion}
                               setOpenStoreSuggestion={setOpenStoreSuggestion}
                             />
-                          )}
+                          ))}
                         </>
                       )}
                     </div>

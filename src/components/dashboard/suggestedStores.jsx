@@ -164,10 +164,10 @@ const SuggestedStores = ({
                 </td>
                 <td className={styles.td1}>
                   <span style={{ textTransform: "uppercase" }}>
-                    {element?.status.slice(0, 1)}
+                    {element.status?.slice(0, 1)}
                   </span>
                   <span style={{ textTransform: "lowercase" }}>
-                    {element?.status.slice(1)}
+                    {element.status?.slice(1)}
                   </span>
                 </td>
                 <td className={styles.td1}>
