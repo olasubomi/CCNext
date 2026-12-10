@@ -1,0 +1,50 @@
+name: Staging QA account login
+
+on:
+  push:
+    branches: [qa/staging-account-credentials]
+    paths:
+      - .github/workflows/staging-qa-login.yml
+      - qa/staging-login.cjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chopchow-staging-qa-login
+  cancel-in-progress: false
+
+jobs:
+  login:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-account-credentials'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Playwright
+        run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1
+      - name: Install Chromium
+        run: qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check the five staging logins
+        env:
+          DEBUG: ''
+          DEBUG_FILE: ''
+          NODE_DEBUG: ''
+          PWDEBUG: '0'
+          QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          QA_SUPPLIER_LOGIN: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          QA_SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+          QA_ADMIN_LOGIN: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_DRIVER_LOGIN: ${{ secrets.QA_DRIVER_EMAIL }}
+          QA_DRIVER_PASSWORD: ${{ secrets.QA_DRIVER_PASSWORD }}
+          QA_SECOND_CUSTOMER_LOGIN: ${{ secrets.QA_SECOND_CUSTOMER_EMAIL }}
+          QA_SECOND_CUSTOMER_PASSWORD: ${{ secrets.QA_SECOND_CUSTOMER_PASSWORD }}
+        run: node qa/staging-login.cjs
