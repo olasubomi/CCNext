@@ -100,6 +100,25 @@ const UserProfile = (props) => {
   const accountRoles = Array.isArray(props.auth.authUser?.user_type) ? props.auth.authUser.user_type : typeof props.auth.authUser?.user_type === "string" ? [props.auth.authUser.user_type] : [];
   const driverRegistration = router.query.driverRegistration === "1";
   const showDriverProfile = driverRegistration || accountRoles.includes("driver");
+  const [driverRegions, setDriverRegions] = useState("");
+  const [applicationStatus, setApplicationStatus] = useState(null);
+  const [submittingDriver, setSubmittingDriver] = useState(false);
+  const [driverError, setDriverError] = useState("");
+  const currentDriverStatus = applicationStatus || props.auth.authUser?.driver_status || "NOT_REGISTERED";
+  async function submitDriverApplication() {
+    if (submittingDriver || !props.auth.authUser?._id) return;
+    setSubmittingDriver(true);
+    setDriverError("");
+    try {
+      const regions = driverRegions.split(",").map(x => x.trim()).filter(Boolean);
+      await axios.put("/user/updateuserprofile/" + props.auth.authUser._id, {driver_order_regions: regions});
+      const response = await axios.post("/user/driver-application", {});
+      setApplicationStatus(response.data.driver_status);
+      await props.getUser(props.auth.authUser._id);
+    } catch (error) {
+      setDriverError(error.response?.data?.message || "Unable to submit application. Please try again.");
+    } finally { setSubmittingDriver(false); }
+  }
   const [status, setStatusState] = useState("");
   const [message, setMessageState] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
@@ -416,7 +435,7 @@ const UserProfile = (props) => {
   }
 
   function saveChange(times) {
-    let fields = { driver_hours: times };
+    let fields = { driver_hours: [times] };
     axios
       .put("/user/updateuserprofile/" + props.auth.authUser._id, fields)
       .then((res) => {
@@ -641,6 +660,17 @@ const UserProfile = (props) => {
       <div className={empty}></div>
       <div className={center}>
         <h3 className={styles.center_h3}>My Profile</h3>
+        {driverRegistration && props.auth.authUser && <section style={{padding:16}}>
+          <h3>Driver registration</h3>
+          <p>Status: {currentDriverStatus.replaceAll("_"," ")}</p>
+          {["NOT_REGISTERED","REJECTED"].includes(currentDriverStatus) && <>
+            <p>Save your car details and working hours below before submitting.</p>
+            <label htmlFor="driver-regions">Service cities (comma separated)</label>
+            <input id="driver-regions" value={driverRegions} onChange={e => setDriverRegions(e.target.value)} />
+            <button type="button" disabled={submittingDriver || !driverRegions.trim()} onClick={submitDriverApplication}>{submittingDriver ? "Submitting..." : "Submit driver application"}</button>
+          </>}
+          {driverError && <p role="alert">{driverError}</p>}
+        </section>}
         <div className={styles.profile_con}>
           <div className={styles.empty}></div>
           <div className={styles.profile_summary_con}>
