@@ -33,6 +33,11 @@ ChartJS.register(ArcElement);
 const DashboardHomePage = (props) => {
   const router = useRouter();
   const { id } = router.query;
+  const selectedUserType = useSelector(state => state.userType.selectedUserType);
+  const account = props.auth.authUser;
+  const roles = Array.isArray(account?.user_type) ? account.user_type : typeof account?.user_type === "string" ? [account.user_type] : [];
+  const allowedModes = ["customer", ...(roles.includes("supplier") ? ["supplier"] : []), ...(account?.super_app_admin === true ? ["admin"] : []), ...(roles.includes("driver") && account?.driver_status === "APPROVED" ? ["driver"] : [])];
+  const activeMode = allowedModes.includes(selectedUserType) ? selectedUserType : "customer";
 
   const [driverMode, setDriverModeState] = useState(false);
   const [page, setPageState] = useState(1);
@@ -65,7 +70,7 @@ const DashboardHomePage = (props) => {
 
   useEffect(() => {
     if (props.auth.authUser !== null) {
-      if (props.auth.authUser.user_type === "admin") {
+      if (activeMode === "admin") {
         axios.get("/analytics/get-users-count/").then((res) => {
           setUserCountState(res.data.data?.docCount);
         });
@@ -92,7 +97,7 @@ const DashboardHomePage = (props) => {
           .then((res) => {
             setPublicProductCountState(res.data.data?.docCount);
           });
-      } else if (props.auth.authUser.user_type === "customer") {
+      } else if (activeMode === "customer") {
         axios.get("/analytics/get-orders-count/").then((res) => {});
         axios
           .get("/analytics/get-meals-count/?user=" + props.auth.authUser._id)
@@ -104,21 +109,22 @@ const DashboardHomePage = (props) => {
 
       let url;
       if (searchType === "Meal") {
-        if (props.auth.authUser.user_type === "admin") {
+        if (activeMode === "admin") {
           url = "/meals/get-meals/1";
         }
       } else if (searchType === "Product") {
-        if (props.auth.authUser.user_type === "admin") {
+        if (activeMode === "admin") {
           url = "/products/get-all-products/1";
         }
       } else {
-        if (props.auth.authUser.user_type === "admin") {
+        if (activeMode === "admin") {
           url = "/categories/get-all-categories/1";
         }
       }
 
-      if (props.auth.authUser.user_type === "admin") {
-        axios.get(url).then((data) => {
+      if (activeMode === "admin") {
+        if (!url) return;
+    axios.get(url).then((data) => {
           if (data.data.data) {
             if (searchType === "Meal") {
               setSuggestionsState(data.data.data.meals);
@@ -129,7 +135,7 @@ const DashboardHomePage = (props) => {
         });
       }
     }
-  }, [props.auth]);
+  }, [props.auth, activeMode]);
 
   const requestChart = {
     datasets: [
@@ -156,12 +162,7 @@ const DashboardHomePage = (props) => {
 
   const reduxState = useSelector((state) => {});
 
-  const selectedUserType = useSelector(
-    (state) => state.userType.selectedUserType
-  );
-  const userTypeArray = useSelector(
-    (state) => state?.Auth?.authUser?.user_type
-  );
+
   useEffect(() => {
     if (props.auth.authUser?.user_type) {
       dispatch(setUserType(props.auth.authUser?.user_type));
@@ -169,6 +170,7 @@ const DashboardHomePage = (props) => {
   }, [props.auth.authUser?.user_type, dispatch]);
 
   function toggleMode(type) {
+    if (!allowedModes.includes(type)) return;
     dispatch(setSelectedUserType(type));
     toggleChangeType();
   }
@@ -177,15 +179,15 @@ const DashboardHomePage = (props) => {
     setSearchType(type);
     let url;
     if (type === "Meal") {
-      if (props.auth.authUser.user_type?.[0] === "admin") {
+      if (activeMode === "admin") {
         url = "/meals/get-meals/1";
       }
     } else if (type === "Product") {
-      if (props.auth.authUser.user_type?.[0] === "admin") {
+      if (activeMode === "admin") {
         url = "/products/get-all-products/1";
       }
     } else {
-      if (props.auth.authUser.user_type?.[0] === "admin") {
+      if (activeMode === "admin") {
         url = "/categories/get-all-categories/1";
       }
     }
@@ -210,7 +212,7 @@ const DashboardHomePage = (props) => {
       className={
         styles.container +
         " " +
-        (props.auth.authUser && props.auth.authUser.user_type === "admin"
+        (props.auth.authUser && activeMode === "admin"
           ? styles.col3
           : styles.col2)
       }
@@ -236,7 +238,7 @@ const DashboardHomePage = (props) => {
       <div className={styles.empty}></div>
       <div className={styles.center}>
         {props.auth.authUser &&
-          props.auth.authUser.user_type === "driver" &&
+          activeMode === "driver" &&
           (props.auth.authUser.driver_hours.length < 1 ||
             (props.auth.authUser.driver_car_plate_number &&
               props.auth.authUser.driver_car_plate_number.length > 0) ||
@@ -272,7 +274,7 @@ const DashboardHomePage = (props) => {
 
               <div className={styles.select_container}>
                 <div onClick={toggleChangeType} className={styles.select_box}>
-                  <p>{selectedUserType || userTypeArray[0]}</p>
+                  <p>{activeMode}</p>
                   <ArrowDropDownIcon className={styles.select_box_icon} />
                 </div>
                 {changeType && (
@@ -281,10 +283,10 @@ const DashboardHomePage = (props) => {
                       <p onClick={() => toggleMode("admin")}>Admin</p>
                     )}
                     <p onClick={() => toggleMode("customer")}>Customer</p>
-                    {props.auth.authUser.user_type.includes("supplier") && (
+                    {roles.includes("supplier") && (
                       <p onClick={() => toggleMode("supplier")}>Supplier</p>
                     )}
-                    <p onClick={() => toggleMode("driver")}>Driver</p>
+                    {allowedModes.includes("driver") ? <p onClick={() => toggleMode("driver")}>Driver</p> : <p onClick={() => { toggleChangeType(); router.push("/dashboard/userprofile?driverRegistration=1"); }}>{account?.driver_status === "PENDING" ? "Driver Application — Under Review" : account?.driver_status === "SUSPENDED" ? "Driver Application — Suspended" : "Become a Driver"}</p>}
                   </div>
                 )}
               </div>
@@ -299,34 +301,34 @@ const DashboardHomePage = (props) => {
                   </div>
                   <div className={styles.value_con}>
                     <div className={styles.value_con2 + " " + styles.red}>
-                      {(props.auth.authUser.user_type?.[0] === "customer" ||
-                        props.auth.authUser.user_type?.[0] === "driver") && (
+                      {(activeMode === "customer" ||
+                        activeMode === "driver") && (
                         <TagIcon />
                       )}
-                      {props.auth.authUser.user_type?.[0] === "admin" && (
+                      {activeMode === "admin" && (
                         <BatteryIcon />
                       )}
-                      {props.auth.authUser.user_type?.[0] === "supplier" && (
+                      {activeMode === "supplier" && (
                         <LineChartIcon />
                       )}
                     </div>
                     <div>
                       <h3 className={styles.box_name}>
-                        {props.auth.authUser.user_type?.[0] === "customer" &&
+                        {activeMode === "customer" &&
                           "Completed Order"}
-                        {props.auth.authUser.user_type?.[0] === "admin" &&
+                        {activeMode === "admin" &&
                           "Requests"}
-                        {props.auth.authUser.user_type?.[0] === "supplier" &&
+                        {activeMode === "supplier" &&
                           "Total Sales"}
-                        {props.auth.authUser.user_type?.[0] === "driver" &&
+                        {activeMode === "driver" &&
                           "Total Revenue"}
                       </h3>
                       <p className={styles.value}>
-                        {props.auth.authUser.user_type === "customer" &&
+                        {activeMode === "customer" &&
                           orderCount}
-                        {props.auth.authUser.user_type === "driver" && "$0"}
-                        {props.auth.authUser.user_type === "supplier" && "$0"}
-                        {props.auth.authUser.user_type === "admin" &&
+                        {activeMode === "driver" && "$0"}
+                        {activeMode === "supplier" && "$0"}
+                        {activeMode === "admin" &&
                           pendingMealCount +
                             pendingProductCount +
                             kitchenUtensilCount}
@@ -337,41 +339,41 @@ const DashboardHomePage = (props) => {
                 <div className={styles.box2}>
                   <div className={styles.box_purpose2}>
                     <div></div>
-                    {(props.auth.authUser.user_type === "driver" ||
-                      props.auth.authUser.user_type === "admin") && (
+                    {(activeMode === "driver" ||
+                      activeMode === "admin") && (
                       <p className={styles.box_duration}>Monthly</p>
                     )}
                   </div>
                   <div className={styles.value_con}>
                     <div className={styles.value_con2 + " " + styles.orange}>
-                      {(props.auth.authUser.user_type === "customer" ||
-                        props.auth.authUser.user_type === "supplier") && (
+                      {(activeMode === "customer" ||
+                        activeMode === "supplier") && (
                         <BagIcon />
                       )}
-                      {props.auth.authUser.user_type === "admin" && <TagIcon />}
-                      {props.auth.authUser.user_type === "driver" && (
+                      {activeMode === "admin" && <TagIcon />}
+                      {activeMode === "driver" && (
                         <ThumbsUpIcon />
                       )}
                     </div>
                     <div>
                       <h3 className={styles.box_name}>
-                        {props.auth.authUser.user_type === "customer" &&
+                        {activeMode === "customer" &&
                           "Total Suggestion"}
-                        {props.auth.authUser.user_type === "driver" &&
+                        {activeMode === "driver" &&
                           "Total Order Fulfilled"}
-                        {props.auth.authUser.user_type === "supplier" &&
+                        {activeMode === "supplier" &&
                           "Total Inventory Products"}
-                        {props.auth.authUser.user_type === "admin" &&
+                        {activeMode === "admin" &&
                           "Total Users"}
                       </h3>
                       <p className={styles.value}>
-                        {props.auth.authUser.user_type === "customer" &&
+                        {activeMode === "customer" &&
                           mealCount}
-                        {props.auth.authUser.user_type === "driver" &&
+                        {activeMode === "driver" &&
                           orderCount}
-                        {props.auth.authUser.user_type === "supplier" &&
+                        {activeMode === "supplier" &&
                           orderCount}
-                        {props.auth.authUser.user_type === "admin" && userCount}
+                        {activeMode === "admin" && userCount}
                       </p>
                     </div>
                   </div>
@@ -379,13 +381,13 @@ const DashboardHomePage = (props) => {
                 <div className={styles.box2}>
                   <div className={styles.box_purpose2}>
                     <div></div>
-                    {props.auth.authUser.user_type === "admin" && (
+                    {activeMode === "admin" && (
                       <p className={styles.box_duration}>Weekly</p>
                     )}
                   </div>
                   <div className={styles.value_con}>
                     <div className={styles.value_con2 + " " + styles.green}>
-                      {props.auth.authUser.user_type === "admin" ? (
+                      {activeMode === "admin" ? (
                         <UsersIcon />
                       ) : (
                         <ListIcon />
@@ -393,18 +395,18 @@ const DashboardHomePage = (props) => {
                     </div>
                     <div>
                       <h3 className={styles.box_name}>
-                        {props.auth.authUser.user_type === "admin"
+                        {activeMode === "admin"
                           ? "Total Orders"
                           : "Orders in queue"}
                       </h3>
                       <p className={styles.value}>
-                        {props.auth.authUser.user_type === "customer" &&
+                        {activeMode === "customer" &&
                           orderCount}
-                        {props.auth.authUser.user_type === "driver" &&
+                        {activeMode === "driver" &&
                           orderCount}
-                        {props.auth.authUser.user_type === "supplier" &&
+                        {activeMode === "supplier" &&
                           orderCount}
-                        {props.auth.authUser.user_type === "admin" &&
+                        {activeMode === "admin" &&
                           orderCount}
                       </p>
                     </div>
@@ -412,7 +414,7 @@ const DashboardHomePage = (props) => {
                 </div>
               </div>
             </div>
-            {props.auth.authUser.user_type === "admin" && (
+            {activeMode === "admin" && (
               <div className={styles.chart_con}>
                 <div className={styles.chart_col}>
                   <h3>Categories</h3>
@@ -569,14 +571,14 @@ const DashboardHomePage = (props) => {
             )}
             <div className={styles.dashboard_container}>
               <h3>
-                {(props.auth.authUser.user_type === "customer" ||
-                  props.auth.authUser.user_type === "supplier") &&
+                {(activeMode === "customer" ||
+                  activeMode === "supplier") &&
                   "Recent Order"}
-                {props.auth.authUser.user_type === "admin" && "Requests"}
-                {props.auth.authUser.user_type === "driver" && "Recent Request"}
+                {activeMode === "admin" && "Requests"}
+                {activeMode === "driver" && "Recent Request"}
               </h3>
               <div className={styles.dashboard}>
-                {props.auth.authUser.user_type === "admin" && (
+                {activeMode === "admin" && (
                   <>
                     <div className={styles.mode_con2}>
                       <div
@@ -719,7 +721,7 @@ const DashboardHomePage = (props) => {
                     </table>
                   </>
                 )}
-                {props.auth.authUser.user_type === "customer" && (
+                {activeMode === "customer" && (
                   <table className={styles.request_table}>
                     <thead>
                       <tr
@@ -819,7 +821,7 @@ const DashboardHomePage = (props) => {
                   </table>
                 )}
 
-                {props.auth.authUser.user_type === "supplier" && (
+                {activeMode === "supplier" && (
                   <table className={styles.request_table}>
                     <thead>
                       <tr
@@ -919,7 +921,7 @@ const DashboardHomePage = (props) => {
                   </table>
                 )}
 
-                {props.auth.authUser.user_type === "driver" && (
+                {activeMode === "driver" && (
                   <div className={styles.order_groups}>
                     <div
                       className={styles.orders_head}
@@ -997,7 +999,7 @@ const DashboardHomePage = (props) => {
                 )}
               </div>
             </div>
-            {props.auth.authUser.user_type === "admin" && (
+            {activeMode === "admin" && (
               <>
                 <div className={styles.show}>
                   <div
@@ -1247,7 +1249,7 @@ const DashboardHomePage = (props) => {
           </>
         )}
       </div>
-      {props.auth.authUser && props.auth.authUser.user_type === "admin" && (
+      {props.auth.authUser && activeMode === "admin" && (
         <>
           <div className={styles.right}>
             <div

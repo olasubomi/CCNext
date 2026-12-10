@@ -46,6 +46,7 @@ import {
   suggestion_form_label,
 } from "../../src/components/suggestionPages/suggestion.module.css";
 import { toast } from "react-toastify";
+import GooglePlacesAutocomplete from "../../src/components/dashboard/googleplacesautocomplete";
 
 const AntSwitch = styled(Switch)(({ theme }) => ({
   width: 58,
@@ -97,6 +98,33 @@ const AntSwitch = styled(Switch)(({ theme }) => ({
 
 const UserProfile = (props) => {
   const router = useRouter();
+  const accountRoles = Array.isArray(props.auth.authUser?.user_type) ? props.auth.authUser.user_type : typeof props.auth.authUser?.user_type === "string" ? [props.auth.authUser.user_type] : [];
+  const driverRegistration = router.query.driverRegistration === "1";
+  const showDriverProfile = driverRegistration || accountRoles.includes("driver");
+  const [driverRegions, setDriverRegions] = useState(null);
+  const [registrationJurisdiction, setRegistrationJurisdiction] = useState(null);
+  const [insuranceJurisdiction, setInsuranceJurisdiction] = useState(null);
+  const registrationState = registrationJurisdiction ?? props.auth.authUser?.driver_vehicle_registration_jurisdiction ?? "";
+  const insuranceState = insuranceJurisdiction ?? props.auth.authUser?.driver_insurance_jurisdiction ?? "";
+  const selectedRegions = driverRegions ?? (Array.isArray(props.auth.authUser?.driver_order_regions) ? props.auth.authUser.driver_order_regions : []);
+  const [applicationStatus, setApplicationStatus] = useState(null);
+  const [submittingDriver, setSubmittingDriver] = useState(false);
+  const [driverError, setDriverError] = useState("");
+  const currentDriverStatus = applicationStatus || props.auth.authUser?.driver_status || "NOT_REGISTERED";
+  async function submitDriverApplication() {
+    if (submittingDriver || !props.auth.authUser?._id) return;
+    setSubmittingDriver(true);
+    setDriverError("");
+    try {
+      const regions = selectedRegions;
+      await axios.put("/user/updateuserprofile/" + props.auth.authUser._id, {driver_order_regions: regions, driver_vehicle_registration_jurisdiction: registrationState.trim(), driver_insurance_jurisdiction: insuranceState.trim()});
+      const response = await axios.post("/user/driver-application", {});
+      setApplicationStatus(response.data.driver_status);
+      await props.getUser(props.auth.authUser._id);
+    } catch (error) {
+      setDriverError(error.response?.data?.message || "Unable to submit application. Please try again.");
+    } finally { setSubmittingDriver(false); }
+  }
   const [status, setStatusState] = useState("");
   const [message, setMessageState] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
@@ -413,7 +441,7 @@ const UserProfile = (props) => {
   }
 
   function saveChange(times) {
-    let fields = { driver_hours: times };
+    let fields = { driver_hours: [times] };
     axios
       .put("/user/updateuserprofile/" + props.auth.authUser._id, fields)
       .then((res) => {
@@ -638,6 +666,27 @@ const UserProfile = (props) => {
       <div className={empty}></div>
       <div className={center}>
         <h3 className={styles.center_h3}>My Profile</h3>
+        {driverRegistration && props.auth.authUser && <section style={{padding:16}}>
+          <h3>Driver registration</h3>
+          <p>Status: {currentDriverStatus.replaceAll("_"," ")}</p>
+          {["NOT_REGISTERED","REJECTED"].includes(currentDriverStatus) && <>
+            <p>Save your car details and working hours below before submitting.</p>
+            <label htmlFor="vehicle-registration-state">Vehicle registration state or jurisdiction (include country)</label>
+            <input id="vehicle-registration-state" value={registrationState} onChange={e => setRegistrationJurisdiction(e.target.value)} placeholder="California, United States" />
+            <label htmlFor="insurance-state">Insurance policy state or jurisdiction (include country)</label>
+            <input id="insurance-state" value={insuranceState} onChange={e => setInsuranceJurisdiction(e.target.value)} placeholder="California, United States" />
+            <p>Insurance coverage for delivery work must be verified separately.</p>
+            <p>Preferred service cities</p>
+            <GooglePlacesAutocomplete cityOnly handleValueChange={(label, placeId, lat, lng, zip, country, state, city) => {
+              if (!city || !state || !country) { setDriverError("Select a city with a state or region and country."); return; }
+              setDriverError("");
+              setDriverRegions([...new Set([...selectedRegions, [city,state,country].join(", ")])]);
+            }} />
+            <ul>{selectedRegions.map(region => <li key={region}>{region} <button type="button" aria-label={`Remove ${region}`} onClick={() => setDriverRegions(selectedRegions.filter(x => x !== region))}>Remove</button></li>)}</ul>
+            <button type="button" disabled={submittingDriver || !selectedRegions.length || !registrationState.trim() || !insuranceState.trim()} onClick={submitDriverApplication}>{submittingDriver ? "Submitting..." : "Submit driver application"}</button>
+          </>}
+          {driverError && <p role="alert">{driverError}</p>}
+        </section>}
         <div className={styles.profile_con}>
           <div className={styles.empty}></div>
           <div className={styles.profile_summary_con}>
@@ -659,7 +708,7 @@ const UserProfile = (props) => {
                     Billing Address
                   </Link>
                 </div>
-                {props.auth.authUser.user_type === 'driver' &&
+                {showDriverProfile &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#car-details' >
                       Car Details
@@ -676,21 +725,21 @@ const UserProfile = (props) => {
                     Notification
                   </Link>
                 </div>
-                {(props.auth.authUser.user_type === 'supplier' || props.auth.authUser.user_type === 'customer') &&
+                {(accountRoles.includes("supplier") || accountRoles.includes("customer")) &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#food-preference' >
                       Food Preference
                     </Link>
                   </div>
                 }
-                {(props.auth.authUser.user_type === 'driver' || props.auth.authUser.user_type === 'customer') &&
+                {(showDriverProfile || accountRoles.includes("customer")) &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#upgrade-chopChow-plan'>
                       Upgrade ChopChow Plan
                     </Link>
                   </div>
                 }
-                {props.auth.authUser.user_type === 'driver' &&
+                {showDriverProfile &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#working-hours'>
                       Working Hours
@@ -702,7 +751,7 @@ const UserProfile = (props) => {
                     Account Type
                   </Link>
                 </div>
-                {props.auth.authUser.user_type !== 'admin' &&
+                {props.auth.authUser.super_app_admin !== true &&
                   <div className={styles.profile_summary_link}>
                     <Link href='#close-account' >
                       Close Account
@@ -997,7 +1046,7 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {props.auth.authUser.user_type === "driver" && (
+                {showDriverProfile && (
                   <div
                     id="car-details"
                     className={styles.profile_basic_info_con}
@@ -1266,7 +1315,7 @@ const UserProfile = (props) => {
                         <div className={styles.profile_notification}>
                           <h3>Receive notification for all order activities</h3>
                         </div>
-                        {props.auth.authUser.user_type !== "driver" && (
+                        {!showDriverProfile && (
                           <div className={styles.profile_notification}>
                             <h3>When someone comment on your product</h3>
                           </div>
@@ -1300,8 +1349,8 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {(props.auth.authUser.user_type === "supplier" ||
-                  props.auth.authUser.user_type === "customer") && (
+                {(accountRoles.includes("supplier") ||
+                  accountRoles.includes("customer")) && (
                     <div
                       id="food-preference"
                       className={styles.profile_basic_info_con}
@@ -1560,8 +1609,8 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {(props.auth.authUser.user_type === "driver" ||
-                  props.auth.authUser.user_type === "customer") && (
+                {(showDriverProfile ||
+                  accountRoles.includes("customer")) && (
                     <div
                       id="upgrade-chopChow-plan"
                       className={styles.profile_basic_info_con}
@@ -1579,7 +1628,7 @@ const UserProfile = (props) => {
                     </div>
                   )}
 
-                {props.auth.authUser.user_type === "driver" && (
+                {showDriverProfile && (
                   <div
                     id="working-hours"
                     className={styles.profile_basic_info_con}
@@ -1719,11 +1768,11 @@ const UserProfile = (props) => {
                   </div>
                 </div>
 
-                {props.auth.authUser.user_type !== "admin" && (
+                {props.auth.authUser.super_app_admin !== true && (
                   <div className={styles.line}></div>
                 )}
 
-                {props.auth.authUser.user_type !== "admin" && (
+                {props.auth.authUser.super_app_admin !== true && (
                   <div
                     id="close-account"
                     className={styles.profile_basic_info_con}

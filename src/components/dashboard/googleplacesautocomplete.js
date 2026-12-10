@@ -7,6 +7,7 @@ import PlacesAutocomplete, {
 const GooglePlacesAutocomplete = ({
   handleValueChange,
   defaultInputValue = "",
+  cityOnly = false,
 }) => {
     const [value, setValue] = useState("")
   const handleSelect = async (value) => {
@@ -30,7 +31,7 @@ const GooglePlacesAutocomplete = ({
         )?.long_name || "";
       const city =
         results[0]?.address_components?.find((ele) =>
-          ele.types?.includes("administrative_area_level_2")
+          ele.types?.includes(cityOnly ? "locality" : "administrative_area_level_2")
         )?.long_name || "";
 
       handleValueChange(

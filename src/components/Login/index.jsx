@@ -87,7 +87,7 @@ function Login(props) {
     const user = JSON.parse(localStorage.getItem("user"));
     if (props.auth.isAuthenticated && user) {
       const checkoutReturn = router.query.returnTo;
-      if (typeof checkoutReturn === "string" && /^\/checkout(?:\?|$)/.test(checkoutReturn)) {
+      if (typeof checkoutReturn === "string" && (/^\/checkout(?:\?|$)/.test(checkoutReturn) || checkoutReturn === "/dashboard/createstore")) {
         router.push(checkoutReturn);
       } else {
         router.push(props.auth.authUser.super_app_admin ? "/admin" : "/dashboard");

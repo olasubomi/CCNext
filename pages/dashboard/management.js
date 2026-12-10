@@ -491,8 +491,10 @@ const Management = () => {
   const handleUpdateProfile = useCallback(async () => {
     try {
       const form = new FormData();
-      for (let element in formState) {
-        if (formState[element]) {
+      const editableFields = ["store_name", "email", "phone_number", "description", "supplier_address", "currency", "profile_picture", "background_picture"];
+      for (const element of editableFields) {
+        if (["profile_picture", "background_picture"].includes(element) && !(formState[element] instanceof File)) continue;
+        if (formState[element] !== undefined && formState[element] !== null) {
           if (element === "supplier_address" || element === "currency") {
             form.append(element, JSON.stringify(formState[element]));
           } else {
@@ -503,7 +505,7 @@ const Management = () => {
       const response = await axios.put(`/stores/updatestore/${storeId}`, form);
       handleGetStore();
       toast.success("Store updated");
-    } catch (e) { }
+    } catch (e) { toast.error(e.response?.data?.message || "Unable to update store."); }
   }, [formState, storeId]);
 
   const handleChangeTime = useCallback(async () => {
@@ -523,8 +525,8 @@ const Management = () => {
     try {
       const response = await axios.put(`/stores/updatestore/${storeId}`, form);
       toast.success("Store updated");
-    } catch (e) { }
-  }, [times]);
+    } catch (e) { toast.error(e.response?.data?.message || "Unable to update store hours."); }
+  }, [times, storeId]);
 
   const deleteInventory = async (id, item_id) => {
     try {
@@ -563,7 +565,7 @@ const Management = () => {
       <div className={empty}></div>
       <div className={center}>
         <div>
-          <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
+          <Link className={styles.inventoryLink} href={{pathname:"/dashboard/manage-store/inventory",query:{storeId}}}>Purchasing inventory</Link>
           {open && <ModalPopup setOpen={setOpen} />}
           {openModal && (
             <FormModal
