@@ -15,13 +15,11 @@ import {
 import { GrStar } from "react-icons/gr";
 import sale from "../../../public/assets/store_pics/sale.jpg";
 import { FormModal } from "../modal/form-modal";
-import { SuccessModal } from "../suggest-store/success-modal";
 import { useRouter } from "next/navigation";
 import axios from "../../util/Api";
 
 function Store(props) {
   const [openModal, setOpenModal] = useState(false);
-  const [openSuccessModal, setOpenSuccessModal] = useState(false);
   const [selectedStore, setSelectedStore] = useState([])
   const router = useRouter();
 
@@ -88,25 +86,7 @@ function Store(props) {
         />
       </Head>
       <div className={styles.store_sections}>
-        {openModal && (
-          <FormModal
-            setOpenModal={setOpenModal}
-            setOpenSuccessModal={setOpenSuccessModal}
-            _id={props.store._id}
-          />
-        )}
-        {openSuccessModal && (
-          <SuccessModal
-            storeId={props.store._id}
-            title={`Submitted Successfully`}
-            text={`Thank you for your submission, Our dedicated team will 
-          now carefully review your claim. Rest assured, we'll keep you
-           updated on the progress every step of the way.`}
-            button2={true}
-            btnTitle3={`Back to Store`}
-            onClick={() => setOpenSuccessModal(false)}
-          />
-        )}
+        {openModal && <FormModal onClose={() => setOpenModal(false)} />}
         <div className={styles.product_section_2}>
           <div className={styles.product_section_2_col_1}>
             <Image
@@ -144,9 +124,7 @@ function Store(props) {
                       />
                     ))}
                 </div>
-                {props?.store?.hasOwnProperty("store_owner") ? (
-                  null && props.auth.authUser.user_type !== "admin"
-                ) : (
+                {props.store && !(props.store.has_owner ?? Boolean(props.store.store_owner)) && (
                   <div className={styles.btns}>
                     <button
                       className={styles.btn}
