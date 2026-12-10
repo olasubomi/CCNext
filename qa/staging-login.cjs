@@ -158,7 +158,11 @@ async function run() {
         result = `${RESULT.missing} (${missing.join(", ")})`;
       }
       rows.push([account.name, result]);
-      console.log(`QA_LOGIN_RESULT | ${account.name} | ${result}`);
+      if (process.env.GITHUB_ACTIONS === "true") {
+        console.log(`::notice file=qa/staging-login.cjs,title=Staging QA login - ${account.name}::${result}`);
+      } else {
+        console.log(`QA_LOGIN_RESULT | ${account.name} | ${result}`);
+      }
     }
     if (process.env.GITHUB_STEP_SUMMARY) {
       const table = ["## Staging QA login", "", "| Account | Result |", "| --- | --- |",
