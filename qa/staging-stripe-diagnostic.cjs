@@ -135,6 +135,41 @@ function isExistingPageInit(url, method) {
     /^\/v1\/payment_pages\/[a-zA-Z0-9_-]+\/init\/?$/.test(url.pathname);
 }
 
+function navigationFrameClass(request, page) {
+  if (!request.isNavigationRequest()) return "not_navigation";
+  try {
+    const frame = request.frame();
+    const main = page.mainFrame();
+    if (frame === main) return "main_frame";
+    if (frame) {
+      let ancestor = frame;
+      while (ancestor.parentFrame()) ancestor = ancestor.parentFrame();
+      return ancestor === main ? "child_frame" : "other_page";
+    }
+  } catch { /* A navigation can start before Playwright knows its frame. */ }
+  const hint = request.headers()?.["sec-fetch-dest"];
+  if (["iframe", "frame"].includes(hint)) return "child_header_only";
+  if (hint === "document") return "main_header_only";
+  return "unknown_navigation";
+}
+
+function isStripeChildDocument(url) {
+  const stripeSubdomain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+stripe\.com$/;
+  let path;
+  try { path = decodeURIComponent(url.pathname); }
+  catch { return false; }
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && stripeSubdomain.test(url.hostname) &&
+    !/captcha|challenge/i.test(url.hostname) && !/\/(?:captcha|challenge|hcaptcha|recaptcha)(?:\/|$)/i.test(path);
+}
+
+function allowExistingStripeRoute(url, frameClass) {
+  return stripeHost(url) && (["not_navigation", "child_frame", "child_header_only"].includes(frameClass) || url.origin === STRIPE);
+}
+
+function allowStripeChildRead(url, method, frameClass) {
+  return frameClass === "child_frame" && ["GET", "HEAD"].includes(method) && isStripeChildDocument(url);
+}
+
 function trafficClass(url, verb, type) {
   const method = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(verb) ? verb : "OTHER";
   const resource = ["document", "script", "stylesheet", "image", "font", "xhr", "fetch", "ping"].includes(type) ? type : "other";
@@ -168,32 +203,38 @@ async function inspectExistingPage(browser, hostedUrl) {
   let providerInit = 0;
   let pageErrors = 0;
   let consoleErrors = 0;
+  let extraChildReads = 0;
   const buckets = new Map();
-  function countTraffic(request, reason) {
+  function countTraffic(request, reason, frameClass) {
     const c = trafficClass(new URL(request.url()), request.method(), request.resourceType());
-    const key = [reason, c.hostClass, c.pathClass, c.method, c.resource].join("/");
+    const key = [reason, c.hostClass, c.pathClass, c.method, c.resource, frameClass].join("/");
     buckets.set(key, (buckets.get(key) || 0) + 1);
   }
   try {
     await context.routeWebSocket(/.*/, socket => socket.close());
+    const page = await context.newPage();
     await context.route("**/*", async route => {
       const request = route.request();
       let response;
+      let frameClass = "unknown_navigation";
+      let extraChild = false;
       try {
         const target = new URL(request.url());
         const method = request.method();
-        const mainNavigation = request.isNavigationRequest() &&
-          !["iframe", "frame"].includes(request.headers()["sec-fetch-dest"]);
-        if (!stripeHost(target) || (mainNavigation && target.origin !== STRIPE)) {
+        frameClass = navigationFrameClass(request, page);
+        const existing = allowExistingStripeRoute(target, frameClass);
+        extraChild = !existing && allowStripeChildRead(target, method, frameClass);
+        if (!existing && !extraChild) {
           blockedExternal++;
           if (/captcha|challenge/i.test(target.hostname)) blockedChallengeOrigin++;
-          countTraffic(request, "blocked_origin");
+          countTraffic(request, "blocked_origin", frameClass);
           return await route.abort();
         }
+        if (extraChild) extraChildReads++;
         if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-          if (mainNavigation || !isExistingPageInit(target, method)) {
+          if (!["not_navigation", "child_frame", "child_header_only"].includes(frameClass) || !isExistingPageInit(target, method)) {
             blockedProviderMutation++;
-            countTraffic(request, "blocked_non_read");
+            countTraffic(request, "blocked_non_read", frameClass);
             return await route.abort();
           }
           providerInit++;
@@ -202,27 +243,26 @@ async function inspectExistingPage(browser, hostedUrl) {
         const redirect = response.status() >= 300 && response.status() < 400 && response.headers().location;
         if (redirect) {
           const destination = new URL(redirect, target);
-          if (!stripeHost(destination) || (mainNavigation && destination.origin !== STRIPE) || method === "POST") {
+          if (method === "POST" || (!allowExistingStripeRoute(destination, frameClass) && !allowStripeChildRead(destination, method, frameClass))) {
             blockedExternal++;
-            countTraffic(request, "blocked_redirect");
+            countTraffic(request, extraChild ? "provider_child_read_blocked_redirect" : "blocked_redirect", frameClass);
             return await route.abort();
           }
         }
         const status = response.status();
-        const result = status === 403 ? "forwarded_forbidden" : status === 429 ? "forwarded_rate_limited"
-          : status >= 500 ? "forwarded_5xx" : status >= 400 ? "forwarded_other_4xx"
-          : status >= 300 ? "forwarded_3xx" : "forwarded_ok";
-        countTraffic(request, result);
+        const result = status === 403 ? "forbidden" : status === 429 ? "rate_limited"
+          : status >= 500 ? "5xx" : status >= 400 ? "other_4xx" : status >= 300 ? "3xx" : "ok";
+        countTraffic(request, (extraChild ? "provider_child_read_" : "forwarded_") + result, frameClass);
         await route.fulfill({ response });
       } catch {
-        try { countTraffic(request, "request_error"); } catch { /* The request shape could not be classified. */ }
+        try { countTraffic(request, extraChild ? "provider_child_read_error" : "request_error", frameClass); }
+        catch { /* The request shape could not be classified. */ }
         await route.abort().catch(() => {});
       } finally {
         await response?.dispose().catch(() => {});
       }
     });
 
-    const page = await context.newPage();
     page.on("pageerror", () => { pageErrors++; });
     page.on("console", event => { if (event.type() === "error") consoleErrors++; });
     let load = "unavailable";
@@ -252,7 +292,7 @@ async function inspectExistingPage(browser, hostedUrl) {
           if (!await (await frame.frameElement()).isVisible()) continue;
         } catch { continue; }
         if (/captcha|challenge/i.test(origin.hostname)) embeddedChallengeFrame++;
-        if (!stripeHost(origin)) continue;
+        if (!stripeHost(origin) && !isStripeChildDocument(origin)) continue;
         trustedFrames++;
       }
       try { visibleFrames.push(await frame.evaluate(inspectDocument)); }
@@ -275,6 +315,7 @@ async function inspectExistingPage(browser, hostedUrl) {
       expired_signal: any("expired"), error_signal: any("error"), visible_alerts: total("visibleAlert"),
       blocked_external_requests: blockedExternal, blocked_challenge_requests: blockedChallengeOrigin,
       blocked_provider_posts: blockedProviderMutation, approved_provider_init_posts: providerInit,
+      approved_provider_child_reads: extraChildReads,
     });
     const priority = key => Number(!key.startsWith("forwarded_ok/"));
     const observed = [...buckets.entries()].sort((left, right) => priority(right[0]) - priority(left[0]) || right[1] - left[1]);
@@ -339,4 +380,7 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass, readStagingSample };
+module.exports = {
+  isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass, readStagingSample,
+  navigationFrameClass, allowExistingStripeRoute, allowStripeChildRead,
+};
