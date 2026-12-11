@@ -33,47 +33,22 @@ export const setOpenLogin = (login) => {
   };
 };
 
-export const userSignUp = (form) => async (dispatch) => {
-  let userData;
+export const userSignUp = form => async dispatch => {
   dispatch({ type: FETCH_START });
-  await axios
-    .post("/user/signup", {
-      ...form,
-    })
-    .then(({ data }) => {
-      userData = data.data.user;
-
-      console.log("__ SignUp api res __ : ", data);
-
-      console.log("auth user signup", data.data.user);
-      localStorage.setItem("user", JSON.stringify(data.data.user));
-
-      dispatch({ type: FETCH_SUCCESS });
-
-      dispatch({ type: USER_DATA, payload: data.data.user });
-
-      dispatch({ type: IS_VERIFIED, payload: false });
-
-    })
-    .catch((err) => {
-      console.error("xxx userSignUp Request ERROR xxx");
-      console.log(err?.response);
-      toast.error(err?.response?.data?.message?.message);
-      dispatch({ type: IS_AUTHENTICATED, payload: false });
-      if (err.response.status === 422) {
-        dispatch({
-          type: FETCH_ERROR,
-          payload:
-            "Email address was already taken. If you are owner, please proceed to login with this email.",
-        });
-      }
-    });
-
-  if (userData) {
-    console.log("__ SignUp userData __ : ", userData);
-    return true;
-  } else {
-    return false;
+  try {
+    const { data } = await axios.post("/user/signup", form);
+    const user = data?.data?.user;
+    if (!user?._id || !user.email) throw new Error("Unexpected signup response");
+    dispatch({ type: FETCH_SUCCESS });
+    dispatch({ type: USER_DATA, payload: user });
+    dispatch({ type: IS_VERIFIED, payload: false });
+    return user;
+  } catch (error) {
+    const message = authErrorMessage(error, "Unable to create your account. Try again.");
+    dispatch({ type: IS_AUTHENTICATED, payload: false });
+    dispatch({ type: FETCH_ERROR, payload: message });
+    toast.error(message);
+    return null;
   }
 };
 
@@ -118,9 +93,7 @@ export const userSignIn = (email, password, remember, callback) => {
           dispatch({ type: IS_VERIFIED, payload: true });
           toast.success("Login Successful", { toastId: customId });
         } else {
-          toast.success(
-            "Kindly Verify your account, so as to login successfully"
-          );
+          toast.warning(<div>Your account needs verification. <a href="/dashboard/userprofile#account-verification">Verify Account</a></div>);
         }
 
         //toast.success(data.data.message);
@@ -310,9 +283,10 @@ export const changePassword = (payload) => {
 export const forgotPassword = (email) => async (dispatch) => {
   dispatch({ type: FETCH_START });
   try {
-    await axios.post("/user/forgotpassword", { email });
+    const { data } = await axios.post("/user/forgotpassword", { email });
+    if (data?.data?.done !== true) throw new Error("Unexpected password reset response");
     dispatch({ type: FETCH_SUCCESS, payload: "Reset email requested" });
-    return { ok: true, message: "A password reset link has been sent. Please check your inbox and spam folder." };
+    return { ok: true, message: "If an account exists with this email address, you will receive a password reset link. Please check your inbox and spam folder." };
   } catch (err) {
     const message = "Unable to send the reset email right now. Please try again later.";
     dispatch({ type: FETCH_ERROR, payload: message });
@@ -434,109 +408,81 @@ export const socialSignIn = (token) => {
   };
 };
 
-export const sendEmailOTP = ({ email }) => {
-  return (dispatch) => {
-    dispatch({ type: FETCH_START });
-    axios
-      .post("/user/sendemailotp", { email })
-      .then(({ data }) => {
-        console.log(" resend email api success ----: ", data.message);
-        dispatch({ type: FETCH_SUCCESS, payload: data.message });
-      })
-      .catch((err) => {
-        dispatch({
-          type: FETCH_ERROR,
-          payload: "error resending email",
-        });
-        dispatch({
-          type: TRIGGER_SNACK,
-          payload: {
-            showSnack: true,
-            snackMessage: "error resending email",
-          },
-        });
-      });
-  };
+function authErrorMessage(error, fallback) {
+  const raw = error.response?.data?.message;
+  const message = typeof raw === "string" ? raw : raw?.message;
+  return typeof message === "string" && message ? message : fallback;
+}
+
+function emailVerificationFailure(error, fallback) {
+  const status = error.response?.status;
+  if (status === 429) {
+    const seconds = Number(error.response.headers?.["retry-after"]);
+    return Number.isFinite(seconds) && seconds > 0
+      ? `Please wait ${Math.ceil(seconds)} seconds before requesting another code.`
+      : "Please wait before requesting another code.";
+  }
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status >= 500) return fallback;
+  return authErrorMessage(error, fallback);
+}
+
+export const sendEmailOTP = ({ email, signedIn = false }) => async dispatch => {
+  dispatch({ type: FETCH_START });
+  try {
+    const { data } = await axios.post("/user/sendemailotp", { email }, { publicAuth: !signedIn });
+    if (data?.success !== true) throw new Error("Unexpected verification response");
+    dispatch({ type: FETCH_SUCCESS });
+    return { success: true };
+  } catch (error) {
+    const message = emailVerificationFailure(error, "Unable to request a verification code. Try again.");
+    dispatch({ type: FETCH_ERROR, payload: message });
+    return { success: false, message };
+  }
 };
 
-// export const OpenVerification = () => {
-//   return (dispatch) => {
-//     dispatch({ type: FETCH_START });
-//     axios
-//       .post("/user/sendemailotp",{email})
-//       .then(({ data }) => {
-//         console.log(" resend email api success ----: ", data.message);
-//         dispatch({ type: FETCH_SUCCESS, payload: data.message });
-//         dispatch({ type: OPEN_VERIFICATION, payload: true });
-//       })
-//       .catch((err) => {
-//         dispatch({
-//           type: FETCH_ERROR,
-//           payload: "error resending email",
-//         });
-//         dispatch({
-//           type: TRIGGER_SNACK,
-//           payload: {
-//             showSnack: true,
-//             snackMessage: "error resending email",
-//           },
-//         });
-//       });
-//   };
-// };
-
-export const verifyEmailOTP = ({ email, otp }) => {
-  return async (dispatch) => {
-    try {
-      dispatch({ type: OPEN_VERIFICATION, payload: true });
-      dispatch({ type: FETCH_START });
-
-      const { data } = await axios.post("/user/verifyEmailOTP", { email, otp });
-
-      console.log("resend email API success:", data.message);
-      console.log("resend email API success:", data.data.user);
-
-      if (data?.data?.success) {
-        localStorage.setItem("x-auth-token", data.data.token);
-        localStorage.setItem("x-auth-refresh-token", data.data.refreshToken);
-        localStorage.setItem("in", Date.now());
-        localStorage.setItem("user", JSON.stringify(data.data.user));
-
-        dispatch({ type: FETCH_SUCCESS });
-        dispatch({ type: USER_TOKEN_SET, payload: data.data.token });
-        dispatch({ type: USER_ROLE, payload: data.data.role });
-        dispatch({ type: USER_DATA, payload: data.data.user });
-        dispatch({ type: IS_AUTHENTICATED, payload: true });
-        dispatch({ type: IS_VERIFIED, payload: true });
-        // dispatch({ type: EMAIL_VERIFIED, payload: true });
-        toast.success("Email verification successful!");
-        return { success: true, data };
-      }
-    } catch (err) {
-      dispatch({
-        type: FETCH_ERROR,
-        payload: "Error verifying email",
-      });
-      dispatch({
-        type: TRIGGER_SNACK,
-        payload: {
-          showSnack: true,
-          snackMessage: "Error verifying email",
-        },
-      });
-      if (err.response?.data?.message?.message === "Incorrect OTP") {
-        return {
-          success: false,
-          message: err.response?.data?.message?.message,
-        };
-      }
-
-      return {
-        success: false,
-        message: err.response?.data?.message || "Error resending email",
-      };
+export const verifyEmailOTP = ({ email, otp, signedIn = false }) => async (dispatch, getState) => {
+  const account = signedIn ? getState().Auth.authUser : null;
+  const sessionToken = localStorage.getItem("x-auth-token");
+  if (signedIn && (!account?._id || !sessionToken)) {
+    return { success: false, message: "Your session has expired. Sign in again." };
+  }
+  dispatch({ type: FETCH_START });
+  try {
+    const { data } = await axios.post("/user/verifyEmailOTP", { email, otp }, { publicAuth: !signedIn });
+    const session = data?.data;
+    const user = session?.user;
+    const currentUser = getState().Auth.authUser;
+    const sameAccount = signedIn
+      ? currentUser?._id === account._id && user?._id === account._id && Boolean(localStorage.getItem("x-auth-token"))
+      : localStorage.getItem("x-auth-token") === sessionToken;
+    if (session?.success !== true || session.isVerified !== true || user?.isVerified !== true ||
+        user.email_verified !== true || !user._id || user.email?.toLowerCase() !== email.trim().toLowerCase() ||
+        !session.token || !session.refreshToken || !sameAccount) {
+      throw new Error("Unable to adopt the verified session");
     }
-  };
+
+    localStorage.setItem("x-auth-token", session.token);
+    localStorage.setItem("x-auth-refresh-token", session.refreshToken);
+    localStorage.setItem("in", Date.now());
+    localStorage.setItem("user", JSON.stringify(user));
+
+    dispatch({ type: FETCH_SUCCESS });
+    dispatch({ type: USER_TOKEN_SET, payload: session.token });
+    if (session.role) dispatch({ type: USER_ROLE, payload: session.role });
+    dispatch({ type: USER_DATA, payload: user });
+    dispatch({ type: IS_AUTHENTICATED, payload: true });
+    dispatch({ type: IS_VERIFIED, payload: true });
+    dispatch({ type: OPEN_VERIFICATION, payload: false });
+    return { success: true };
+  } catch (error) {
+    const fallback = error.response?.status === 400
+      ? "This code is invalid or expired. Try again or request a new code."
+      : "Email verification could not be confirmed. Try again.";
+    const message = emailVerificationFailure(error, fallback);
+    dispatch({ type: FETCH_ERROR, payload: message });
+    return { success: false, message };
+  }
 };
 
 export const requestnumber = ({ number }) => {

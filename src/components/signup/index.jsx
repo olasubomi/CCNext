@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import styles from '../Login/style.module.css';
 import PasswordField from '../common/PasswordField';
 // import { Form, Button, Container, Modal, Row, Col, ButtonToolbar } from 'react-bootstrap';
@@ -13,30 +13,26 @@ import { connect, useSelector } from "react-redux";
 import {
   userSignUp,
   sendEmailOTP,
-  verifyEmailOTP,
   requestnumber,
   verifynumber,
-  confirmAccount,
 } from "../../actions";
 import axios, { base_url } from "../../util/Api";
 import { Visibility, VisibilityOff } from "@mui/icons-material";
 import { useRouter } from "next/router";
 import UserVerification from "../UserVerification";
-import UserVerificationSuccess from "../UserVerificationSuccess";
 import OTP from "../OTP";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { useMobileMedia } from '../../customhooks/useResponsive';
 
 function SignUp(props) {
   const [openUserVerification, setOpenUserVerification] = React.useState(false);
-  const [openUserVerificationSuccess, setOpenUserVerificationSuccess] = React.useState(false);
   const [openOTP, setOpenOTP] = React.useState(false);
   const [type, setType] = React.useState('');
-  const [isSuccess, SetIsSuccess] = React.useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
+  const [signingUp, setSigningUp] = useState(false);
+  const submitLock = useRef(false);
   const { authUser, isAuthenticated } = useSelector(state => state.Auth)
   const router = useRouter();
-  const [message, setMessageState] = useState(null);
-  const [status, setStatusState] = useState(null);
   const [isAgreed, setIsAgreed] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(true);
   const [formState, setFormState] = useState({
@@ -55,57 +51,23 @@ function SignUp(props) {
     isAgreed: '',
   })
   const mobileScreen = useMobileMedia();
-  const isverified = useSelector((state) => state.Auth.isVerified);
-  const openVerified = useSelector((state) => state.Common.openVerification);
   const handleOpenOtp = () => {
-    setOpenUserVerification(false)
-    setOpenUserVerificationSuccess(false)
-    setOpenOTP(true)
-  }
+    setOpenUserVerification(false);
+    setOpenOTP(true);
+  };
+
   const handleOpenSuccess = () => {
-    setOpenUserVerification(false)
-    setOpenOTP(false)
-
-  }
-  // useEffect(()=>{
-  //   if(isverified){
-  //     //setOpenUserVerificationSuccess(true)
-  //   }
-  // }, [isverified])
-  useEffect(() => {
-    if (isAuthenticated && authUser) {
-      router.push("/dashboard");
-    }
-  }, [authUser, isAuthenticated])
-
+    setOpenUserVerification(false);
+    setOpenOTP(false);
+  };
 
   useEffect(() => {
-    if (openVerified) {
-      const userLogin = JSON.parse(localStorage.getItem("formState"));
-      console.log("line 87", userLogin.email)
-      try {
-        let result = ConfirmAccount(userLogin)
-        console.log("result", result)
-        if (result) {
-          SetIsSuccess(true)
-          setOpenUserVerificationSuccess(true);
-        } else {
-          SetIsSuccess(false)
-          setOpenUserVerificationSuccess(true);
-        }
-      } catch (err) {
-        SetIsSuccess(false)
-        setOpenUserVerificationSuccess(false);
-      }
+    localStorage.removeItem("formState");
+  }, []);
 
-
-    }
-  }
-    , [openVerified])
-
-  const ConfirmAccount = async (userLogin) => {
-    await props.confirmAccount(userLogin.email);
-  }
+  useEffect(() => {
+    if (isAuthenticated && authUser) router.push("/dashboard");
+  }, [authUser, isAuthenticated, router]);
 
   const { username, email, phone_number, first_name, last_name, password, confirm_password, } = formState;
 
@@ -181,28 +143,27 @@ function SignUp(props) {
       return;
     }
 
-    let result = await props.signup({
-      username,
-      email,
-      phone_number,
-      first_name,
-      last_name,
-      password,
-      isSubscribed
-    })
-    console.log("result", result)
-    if (result) {
-      localStorage.setItem("formState", JSON.stringify(formState));
-      setOpenUserVerification(true)
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSigningUp(true);
+    try {
+      const user = await props.signup({
+        username,
+        email,
+        phone_number,
+        first_name,
+        last_name,
+        password,
+        isSubscribed,
+      });
+      if (user?.email) {
+        setRegisteredEmail(user.email);
+        setOpenUserVerification(true);
+      }
+    } finally {
+      submitLock.current = false;
+      setSigningUp(false);
     }
-
-
-
-
-    // if(isAuthenticated && authUser){
-
-    // //   router.push("/dashboard");
-    // }
   }
 
   return (
@@ -429,13 +390,8 @@ function SignUp(props) {
                 </label>
               </div>
 
-              {status === "success" ? (
-                <p className="msg-success">{message}</p>
-              ) : (
-                <p className="msg-err">{message}</p>
-              )}
 
-              <button onClick={formSubmit} className={styles.login_button}>
+              <button onClick={formSubmit} disabled={signingUp} className={styles.login_button}>
                 Register
               </button>
               <p className={styles.login_options}>
@@ -493,13 +449,30 @@ function SignUp(props) {
           </div>}
 
       </div>
-      {openUserVerification && <UserVerification formState={formState} setFormState={setFormState} requestnumberFunc={props.requestnumberFunc} type={type} setType={setType} sendEmailOTPFunc={props.sendEmailOTPFunc} next={handleOpenOtp} open={openUserVerification} setOpen={setOpenUserVerification} />}
-
-      {openOTP && <OTP formState={formState} setFormState={setFormState} verifynumberFunc={props.verifynumberFunc} type={type} setType={setType}
-        verifyEmailOTPFunc={props.verifyEmailOTPFunc} next={handleOpenSuccess} open={openOTP} setOpen={setOpenOTP} sendEmailOTPFunc={props.sendEmailOTPFunc} requestnumberFunc={props.requestnumberFunc} setOpenUserVerificationSuccess={setOpenUserVerificationSuccess} />}
-
-      {/* {openUserVerificationSuccess && <UserVerificationSuccess formState={formState} setFormState={setFormState}  next={()=>router.push("/login")} type={type} setType={setType} open={openUserVerificationSuccess} setOpen={setOpenUserVerificationSuccess} isSuccess= {isSuccess} />}
-         */}
+      {openUserVerification && (
+        <UserVerification
+          formState={{ email: registeredEmail, phone_number }}
+          type={type}
+          setType={setType}
+          requestnumberFunc={props.requestnumberFunc}
+          sendEmailOTPFunc={props.sendEmailOTPFunc}
+          next={handleOpenOtp}
+          open={openUserVerification}
+          setOpen={setOpenUserVerification}
+        />
+      )}
+      {openOTP && (
+        <OTP
+          formState={{ email: registeredEmail, phone_number }}
+          type={type}
+          setType={setType}
+          next={handleOpenSuccess}
+          open={openOTP}
+          setOpen={setOpenOTP}
+          sendEmailOTPFunc={props.sendEmailOTPFunc}
+          requestnumberFunc={props.requestnumberFunc}
+        />
+      )}
 
     </>
   )
@@ -516,9 +489,7 @@ function mapDispatchToProps(dispatch) {
     signup: (form) => dispatch(userSignUp(form)),
     verifynumberFunc: (form) => dispatch(verifynumber(form)),
     requestnumberFunc: (form) => dispatch(requestnumber(form)),
-    verifyEmailOTPFunc: (form) => dispatch(verifyEmailOTP(form)),
     sendEmailOTPFunc: (form) => dispatch(sendEmailOTP(form)),
-    confirmAccount: (email) => dispatch(confirmAccount(email)),
 
   };
 }

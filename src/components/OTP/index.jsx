@@ -12,6 +12,7 @@ import { Router } from 'react-router-dom';
 import { useRouter } from 'next/router';
 import { verifyEmailOTP, verifynumber } from '../../actions';
 import { toast } from "react-toastify";
+import EmailVerification from '../EmailVerification';
 
 
 const style = {
@@ -24,7 +25,23 @@ const style = {
   bgcolor: 'background.paper',
   borderRadius: '8px',
 };
-export default function OTP({ next, open, setOpen, type, setType, verifyEmailOTPFunc, verifynumberFunc, formState, setFormState, sendEmailOTPFunc, requestnumberFunc, setOpenOTP }) {
+export default function OTP(props) {
+  if (props.type !== "Email Address") return <PhoneOTP {...props} />;
+
+  const close = () => props.setOpen(false);
+  return (
+    <Modal open={props.open} onClose={close} aria-labelledby="signup-email-verification">
+      <Box sx={style}>
+        <div className="verification">
+          <h3 id="signup-email-verification">Verify your email address</h3>
+          <EmailVerification email={props.formState.email} initiallySent onVerified={props.next} onCancel={close} />
+        </div>
+      </Box>
+    </Modal>
+  );
+}
+
+function PhoneOTP({ next, open, setOpen, type, setType, verifyEmailOTPFunc, verifynumberFunc, formState, setFormState, sendEmailOTPFunc, requestnumberFunc, setOpenOTP }) {
 
 
   //const {}= useSelector( state => state.Auth);
