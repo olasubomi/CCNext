@@ -20,7 +20,10 @@ export default function EmailVerification({
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
-  const [message, setMessage] = useState(initiallySent ? "Check your email for the six-digit code." : "");
+  const requestMessage = signedIn
+    ? "Check your email for the six-digit code."
+    : "If your email address can be verified, check your inbox for a six-digit code.";
+  const [message, setMessage] = useState(initiallySent ? requestMessage : "");
 
   async function runRequest(kind, action, fallback) {
     if (lock.current) return null;
@@ -46,7 +49,7 @@ export default function EmailVerification({
     if (result) {
       setSent(true);
       setCode("");
-      setMessage("Check your email for the six-digit code.");
+      setMessage(requestMessage);
     }
   }
 
