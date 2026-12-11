@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   container,
   center,
@@ -25,6 +25,7 @@ import Switch from "@mui/material/Switch";
 import AddIcon from "@mui/icons-material/Add";
 import GoBack from "../../src/components/CommonComponents/goBack";
 import axios from "../../src/util/Api";
+import { storeRequestMessage } from "../../src/util/storeManagement";
 import { connect, useDispatch } from "react-redux";
 import PhoneInput from "react-phone-input-2";
 import { getUser } from "../../src/actions";
@@ -85,6 +86,8 @@ const AntSwitch = styled(Switch)(({ theme }) => ({
 const CreateStore = (props) => {
   const [status, setStatusState] = useState("");
   const [message, setMessageState] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const router = useRouter();
   const params = useParams();
   const [formState, setFormState] = useState({
@@ -240,7 +243,8 @@ const CreateStore = (props) => {
     }
   }
 
-  function createStore() {
+  async function createStore() {
+    if (submitLock.current) return;
     let supplier_address = {
       phone_number: phone_number,
       street: address,
@@ -268,52 +272,36 @@ const CreateStore = (props) => {
 
     createStoreObject.append("store_name", store_name);
     createStoreObject.append("phone_number", phone_number);
-    createStoreObject.append("profile_picture", formState.profile_picture);
-    createStoreObject.append(
-      "background_picture",
-      formState.background_picture
-    );
+    for (const field of ["profile_picture", "background_picture"]) {
+      if (formState[field] instanceof File) createStoreObject.append(field, formState[field]);
+    }
     createStoreObject.append("email", email);
     createStoreObject.append("description", formState.description);
     createStoreObject.append("hours", JSON.stringify(formattedTime));
-    createStoreObject.append("store_owner", props.auth.authUser?._id);
     createStoreObject.append(
       "supplier_address",
       JSON.stringify(supplier_address)
     );
 
-    axios
-      .post("/stores/createstore", createStoreObject)
-      .then((response) => {
-        if (response.status >= 200 && response.status < 300) {
-          // this.setState({ booleanOfDisplayOfDialogBoxConfirmation: true });
-          getUser(props.auth.authUser?._id);
-          router.push("/dashboard/suggestedmeals");
-          setStatusState("success");
-          setMessageState("Store created");
-          dispatch(setSelectedUserType("supplier"));
-          setTimeout(() => {
-            setStatusState("");
-            setMessageState("");
-          }, 5000);
-          // window.location.href = "/SuggestMeal"
-        } else {
-          setStatusState("error");
-          setMessageState("Error creating store");
-          setTimeout(() => {
-            setStatusState("");
-            setMessageState("");
-          }, 5000);
-        }
-      })
-      .catch(() => {
-        setStatusState("error");
-        setMessageState("Error creating store");
-        setTimeout(() => {
-          setStatusState("");
-          setMessageState("");
-        }, 5000);
-      });
+    submitLock.current = true;
+    setSubmitting(true);
+    setStatusState("");
+    try {
+      const { data } = await axios.postForm("/stores/createstore", createStoreObject);
+      if (!data?.data?._id) throw new Error("Unexpected store creation response");
+      const userId = props.auth.authUser?._id;
+      if (userId) dispatch(getUser(userId));
+      setStatusState("success");
+      setMessageState("Store created");
+      dispatch(setSelectedUserType("supplier"));
+      router.push("/dashboard/suggestedmeals");
+    } catch (error) {
+      setStatusState("error");
+      setMessageState(storeRequestMessage(error, "Unable to create the store."));
+    } finally {
+      setSubmitting(false);
+      submitLock.current = false;
+    }
   }
 
   useEffect(() => {
@@ -328,8 +316,8 @@ const CreateStore = (props) => {
   return (
     <div className={container}>
       <div className="alert">
-        {status === "error" && <div className="alert-danger">{message}</div>}
-        {status === "success" && <div className="alert-success">{message}</div>}
+        {status === "error" && <div className="alert-danger" role="alert">{message}</div>}
+        {status === "success" && <div className="alert-success" role="status">{message}</div>}
       </div>
       <Header />
       <SideNav />
@@ -643,7 +631,8 @@ const CreateStore = (props) => {
             variant="contained"
             className={styles.ingredient_button}
             style={{ width: "100%" }}
-            onClick={() => createStore()}
+            onClick={createStore}
+            disabled={submitting}
           >
             {" "}
             Create Store

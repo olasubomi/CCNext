@@ -15,10 +15,14 @@ import { IoIosPlay } from "react-icons/io";
 import { SuccessModal } from "../../src/components/suggest-store/success-modal";
 import GooglePlacesAutocomplete from "../../src/components/dashboard/googleplacesautocomplete";
 import axios from "../../src/util/Api";
+import { storeRequestMessage } from "../../src/util/storeManagement";
 
 const SuggestStore = () => {
   const [index, setIndex] = useState(1);
   const [show, setShow] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const router = useRouter();
   const ref = useRef(false);
   const [storeId, setStoreId] = useState("");
@@ -62,12 +66,21 @@ const SuggestStore = () => {
     } else {
       form.append("store_admin", user?._id);
     }
-    axios.post("/stores/createstore", form).then((response) => {
-      if (response.status >= 200 && response.status < 300) {
-        setStoreId(response.data?.data?._id);
-        setShow(true);
-      }
-    });
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const { data } = await axios.postForm("/stores/createstore", form);
+      if (!data?.data?._id) throw new Error("Unexpected store suggestion response");
+      setStoreId(data.data._id);
+      setShow(true);
+    } catch (error) {
+      setSubmitError(storeRequestMessage(error, "Unable to submit the store. Try again."));
+    } finally {
+      setSubmitting(false);
+      submitLock.current = false;
+    }
   };
   const handleNext = useCallback(() => {
     if (details?.storeType === "detailed") {
@@ -226,13 +239,7 @@ const SuggestStore = () => {
                 <div className={styles.fragment}>
                   <p className={styles.question}>Store Name</p>
                   <input
-                    onChange={(e) =>
-                      setDetails({
-                        ...details,
-                        isStoreOwner: true,
-                        title: e.target.value,
-                      })
-                    }
+                    onChange={event => setDetails(current => ({ ...current, title: event.target.value }))}
                     value={details.title}
                     type="text"
                     name="text"
@@ -296,7 +303,8 @@ const SuggestStore = () => {
             <button className={styles.outlineBtn} onClick={handlePrevious}>
               {index === 1 ? "Close" : "Back"}
             </button>
-            <button className={styles.btn} onClick={handleNext}>
+            {submitError && <p role="alert">{submitError}</p>}
+            <button className={styles.btn} onClick={handleNext} disabled={submitting}>
               Next
             </button>
           </div>

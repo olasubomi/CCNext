@@ -1,0 +1,3 @@
+# Chop Chow engineering instructions
+
+Before implementation, read the shared private repository https://github.com/olasubomi/ChopChowDocs (main): AGENTS.md, MVP-HANDOFF.md, product/BUSINESS-RULES.md, quality/QA-RESULTS.md and management/JIRA-SNAPSHOT.md. Refresh these at session start. Jira is authoritative for live task status; disclose if unavailable. Inspect actual code and existing PRs before changes. Run applicable tests and verify exact staging deployment before owner QA. Update shared handoff with evidence and next steps. Production deployments, database modifications and Figma edits require explicit owner approval. Never include secrets or customer personal data. If shared docs cannot be accessed, report the blocker rather than guessing requirements.

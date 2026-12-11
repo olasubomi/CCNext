@@ -1,187 +1,109 @@
-import React, { useState } from "react";
+import { useRef, useState } from "react";
 import { useDispatch } from "react-redux";
-import styles from "../../components/dashboard/management.module.css";
 import { TbDotsVertical } from "react-icons/tb";
-import { addUserToStore, removeUserFromStore } from "../../actions/UserStore";
-import { UserIcon } from "../icons";
 import { toast } from "react-toastify";
-import { AiOutlineClose } from "react-icons/ai";
-import { RiDeleteBin6Line } from "react-icons/ri";
+import { addUserToStore, removeUserFromStore } from "../../actions/UserStore";
+import { storeRequestMessage } from "../../util/storeManagement";
+import styles from "../dashboard/management.module.css";
+import { UserIcon } from "../icons";
 
 export const SubAdmins = ({ storeId, storeData, handleGetStore }) => {
   const dispatch = useDispatch();
-  const [show, setShow] = useState(false);
-  const [formState, setFormState] = useState({
-    first_name: "",
-    last_name: "",
-    email: "",
-    number: "",
-  });
+  const [email, setEmail] = useState("");
   const [selectedAdmin, setSelectedAdmin] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  const admins = storeData?.store_sub_admins || [];
 
-  const handleRemove = async () => {
+  async function changeStaff(action, success, fallback) {
+    if (lock.current) return false;
+    lock.current = true;
+    setBusy(true);
+    setError("");
     try {
-      if (!selectedAdmin) {
-        console.error("No subadmin selected to remove.");
-        return;
-      }
-      await dispatch(removeUserFromStore(storeId, selectedAdmin));
-      toast.success("Sub admin removed successfully");
-      handleGetStore();
+      await dispatch(action);
+      await handleGetStore();
+      toast.success(success);
+      return true;
     } catch (error) {
-      console.error("Error removing sub admin:", error);
-      toast.error("Failed to remove sub admin. Please try again later.");
+      setError(storeRequestMessage(error, fallback));
+      return false;
     } finally {
-      setShow(false);
+      lock.current = false;
+      setBusy(false);
     }
-  };
+  }
 
-  console.log(selectedAdmin, "one store data");
-  console.log(storeData, "storeData");
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setFormState({
-      ...formState,
-      [name]: value,
-    });
-  };
-  const handleSubmit = async () => {
-    try {
-      await dispatch(addUserToStore(storeId, formState));
-      toast.success("Sub admin added successfully");
-      handleGetStore();
-    } catch (error) {
-      console.log(error, "erryy");
-      toast.error(error?.response?.data?.message?.messsage);
-    }
-  };
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const added = await changeStaff(
+      addUserToStore(storeId, { email: email.trim() }),
+      "Sub-admin added successfully.",
+      "Unable to add the sub-admin.",
+    );
+    if (added) setEmail("");
+  }
+
+  async function handleRemove(userId) {
+    const removed = await changeStaff(
+      removeUserFromStore(storeId, userId),
+      "Sub-admin removed successfully.",
+      "Unable to remove the sub-admin.",
+    );
+    if (removed) setSelectedAdmin(null);
+  }
 
   return (
     <div>
-      {/* <div className={styles.flex}>
-        <h5>Admins</h5>
-      </div>
-      <div className={styles.subadmin}>
-        <div className={styles.flexstart}>
-          <div className={styles.user}>
-            <img src="/assets/icons/girl.jpg" alt="Sub Admin" />
-          </div>
-          <div style={{ marginLeft: "1.5rem" }}>
-            <h5 className={styles.admin_name}>Rachel Anterta</h5>
-            <p className={styles.role}>Sub Admin</p>
-          </div>
-        </div>
-        <div className={styles.center}>
-          <TbDotsVertical color="#949494" size={20} />
-        </div>
-      </div> */}
-      <div className={styles.flex} style={{ marginTop: "2rem" }}>
-        <h5>Sub Admins</h5>
-      </div>
-      <div
-        style={{
-          gap: "2rem",
-          display: "flex",
-          flexDirection: "column",
-          position: "relative",
-        }}
-      >
-        {storeData?.store_sub_admins.map((elem) => (
-          <div className={styles.subadmin}>
-            {show && selectedAdmin == elem._id && (
-              <div className={styles.removeAdmin}>
-                <div
-                  className={styles.closeContainer}
-                  onClick={() => setShow(false)}
-                >
-                  <AiOutlineClose className={styles.closeIcon} />
-                </div>
-                <div
-                  style={{ display: "flex", alignItems: "center", gap: "4px" }}
-                  onClick={() => handleRemove()}
-                >
-                  <RiDeleteBin6Line style={{ marginTop: "1rem" }} color="red" />
-                  <p>Remove sub-admin</p>
-                </div>
-              </div>
-            )}
+      <h5>Sub Admins</h5>
+      {error && <p role="alert">{error}</p>}
+      {!admins.length && <p>No sub-admins assigned.</p>}
+      {admins.map(admin => {
+        const name = [admin.first_name, admin.last_name].filter(Boolean).join(" ") || admin.username || "Sub-admin";
+        const expanded = selectedAdmin === admin._id;
+        return (
+          <div className={styles.subadmin} key={admin._id}>
             <div className={styles.flexstart}>
               <div className={styles.user}>
-                {elem.profile_picture ? (
-                  <img src={elem?.profile_picture} alt="Sub Admin" />
-                ) : (
-                  <UserIcon />
-                )}
+                {admin.profile_picture ? <img src={admin.profile_picture} alt="" /> : <UserIcon />}
               </div>
               <div style={{ marginLeft: "1.5rem" }}>
-                <h5 className={styles.admin_name}>
-                  {elem?.first_name} {elem?.last_name}
-                </h5>
+                <h5 className={styles.admin_name}>{name}</h5>
                 <p className={styles.role}>Sub Admin</p>
               </div>
             </div>
-            <div
-              className={styles.center}
-              onClick={() => {
-                setSelectedAdmin(elem._id);
-                setShow(true);
-              }}
-            >
-              <TbDotsVertical color="#949494" size={20} />
+            <div>
+              <button type="button" aria-label={`Manage ${name}`} aria-expanded={expanded} onClick={() => setSelectedAdmin(expanded ? null : admin._id)}>
+                <TbDotsVertical />
+              </button>
+              {expanded && (
+                <button type="button" disabled={busy} onClick={() => handleRemove(admin._id)}>Remove sub-admin</button>
+              )}
             </div>
           </div>
-        ))}
-      </div>
+        );
+      })}
       <p className={styles.add}>Add New Sub Admin</p>
-      <div className={styles.payment}>
-        <div className={styles.contact}>
-          <p>Contact Information</p>
-
-          <div className={styles.columnflex}>
+      <form onSubmit={handleSubmit}>
+        <div className={styles.payment}>
+          <div className={styles.contact}>
             <div className={styles.column}>
-              <label>First Name</label>
+              <label htmlFor="store-staff-email">Verified account email</label>
               <input
-                onChange={handleChange}
-                value={formState.first_name}
-                type="text"
-                name="first_name"
+                id="store-staff-email"
+                type="email"
+                value={email}
+                required
+                onChange={event => setEmail(event.target.value)}
               />
             </div>
-            <div className={styles.column}>
-              <label>Last Name</label>
-              <input
-                onChange={handleChange}
-                value={formState.last_name}
-                type="text"
-                name="last_name"
-              />
-            </div>
-          </div>
-          <div className={styles.column}>
-            <label>Email Address</label>
-            <input
-              onChange={handleChange}
-              value={formState.email}
-              type="text"
-              name="email"
-            />
-          </div>
-          <div className={styles.column}>
-            <label>Phone Number</label>
-            <input
-              onChange={handleChange}
-              value={formState.number}
-              type="text"
-              name="number"
-            />
           </div>
         </div>
-      </div>
-      <div className={styles.flexend}>
-        <button className={styles.button} onClick={handleSubmit}>
-          Send Link
-        </button>
-      </div>
+        <div className={styles.flexend}>
+          <button className={styles.button} type="submit" disabled={busy}>Add sub-admin</button>
+        </div>
+      </form>
     </div>
   );
 };

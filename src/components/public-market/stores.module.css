@@ -1278,3 +1278,20 @@
   max-width: 100%;
   background-color: #fff;
 }
+
+button.view {
+  display: block;
+  margin-inline: auto;
+  padding: 10px 16px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+button.view:disabled { cursor: wait; opacity: .65; }
+.loadingCard {
+  min-width: 0;
+  height: 174px;
+  border-radius: 8px;
+  background: #eee;
+}

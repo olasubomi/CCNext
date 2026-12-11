@@ -4,6 +4,7 @@ import { useMobileMedia } from "../../../../customhooks/useResponsive";
 
 function CartItem(props) {
   const mobileScreen = useMobileMedia();
+  const fallback = `/assets/store_pics/no-image-${["meal", "utensil"].includes(String(props.itemType).toLowerCase()) ? String(props.itemType).toLowerCase() : "product"}.png`;
   const itemTotal = (props.amount * props.price).toFixed(2) || 0;
 
   return (
@@ -12,12 +13,12 @@ function CartItem(props) {
         <React.Fragment>
           <div className={cartStyles.mobileCardLeft}>
             <div className={cartStyles.mobileImgDiv}>
-              <img src={props.picture} />
+              <img src={props.picture || fallback} alt={props.name || "Product"} onError={event => { if (!event.currentTarget.src.endsWith(fallback)) event.currentTarget.src = fallback; }} />
               <div className={cartStyles.mobileListItems}>
                 <label>{props.name}</label>
                 <div className={cartStyles.supplierDiv}>
                   <h2>Supplier:</h2>
-                  <h5>{props.store}</h5>
+                  <h5>{props.store || "Supplier not selected"}</h5>
                 </div>
               </div>
             </div>
@@ -44,7 +45,7 @@ function CartItem(props) {
       ) : (
         <React.Fragment>
           <div className={cartStyles.cartProduct}>
-            <img src={props.picture} />
+            <img src={props.picture || fallback} alt={props.name || "Product"} onError={event => { if (!event.currentTarget.src.endsWith(fallback)) event.currentTarget.src = fallback; }} />
             <label>{props.name}</label>
           </div>
           <div className={cartStyles.cartQuantity}>
@@ -57,7 +58,7 @@ function CartItem(props) {
             </div>
           </div>
           <div className={cartStyles.cartValues}>
-            <label>{props.store}</label>
+            <label>{props.store || "Supplier not selected"}</label>
             <label>${props.price == "NAN" ? 0 : props.price}</label>
             <label>${itemTotal === "NaN" ? "" : itemTotal}</label>
             <img

@@ -1,15 +1,16 @@
 import styles from "./suggesteddescription.module.css";
 import axios from "../../util/Api";
-import { CloseFillIcon, FillterIcon } from "../../components/icons";
+import { FillterIcon } from "../../components/icons";
 import { IoMdCloseCircle } from "react-icons/io";
 import Store from "../individualPage/Store";
 import WestIcon from "@mui/icons-material/West";
 import moment from "moment";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { connect } from "react-redux";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import { toast } from "react-toastify";
 
 const SuggestedStores = ({
   allstores,
@@ -17,42 +18,51 @@ const SuggestedStores = ({
   setOpenStoreSuggestion,
   updateStoreStatus,
   toggleChangeStoreStatus,
-  setStoreStatus,
   deleteStore,
   changeStoreStatus,
-  storeStatus,
   filteredStores,
-  setFilteredStores,
-  handleFilterStores
+  handleFilterStores,
 }) => {
-  console.log(allstores, "alll");
-  const [selectedStore, setSelectedStore] = useState("");
-  const [selected, setSelected] = useState({
-    items: [],
-    supplier: {},
-  });
+  const [supplier, setSupplier] = useState(null);
+  const [items, setItems] = useState([]);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const latestSelection = useRef();
 
-  const handleClickStore = (storeId) => {
-    fetchOneStore()
-  };
   const closeStoreSuggestion = () => {
     setOpenStoreSuggestion(false);
+    if (changeStoreStatus) toggleChangeStoreStatus();
   };
   const fetchOneStore = async (id) => {
+    const selection = Symbol();
+    latestSelection.current = selection;
     try {
-      const response = await axios(`/stores/getstore/${id}`, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
-      console.log(response.data.data, "one store");
-      setSelected(response.data.data);
+      const { data } = await axios.get(`/stores/moderation/${id}`);
+      if (latestSelection.current !== selection) return;
+      setSupplier(data.data.supplier);
+      setItems(data.data.items ?? []);
+      setOpenStoreSuggestion(true);
     } catch (error) {
-      console.log(error);
+      if (latestSelection.current !== selection) return;
+      const status = error.response?.status;
+      toast.error(status === 401 || status === 403
+        ? "Only a verified platform administrator can review this store."
+        : "Could not load the store for review.");
     }
   };
-  console.log(selected, 'selected')
+  const applyStatus = async (status) => {
+    if (savingStatus) return;
+    setSavingStatus(true);
+    try {
+      const updatedSupplier = await updateStoreStatus(status, supplier._id);
+      if (updatedSupplier) {
+        setSupplier((current) => (
+          current?._id === updatedSupplier._id ? updatedSupplier : current
+        ));
+      }
+    } finally {
+      setSavingStatus(false);
+    }
+  };
   const router = useRouter();
   return (
     <>
@@ -109,7 +119,6 @@ const SuggestedStores = ({
                     ) {
                       item_status = "Public";
                     }
-                    console.log(router, 'router?.query?.item_status')
 
                     router.push({
                       pathname: router.pathname,
@@ -144,10 +153,7 @@ const SuggestedStores = ({
               <tr key={element?._id} className={styles.tr1}>
                 <td
                   className={styles.td1}
-                  onClick={() => {
-                    fetchOneStore(element._id);
-                    setOpenStoreSuggestion(true);
-                  }}
+                  onClick={() => fetchOneStore(element._id)}
                 >
                   {element?.store_name}
                 </td>
@@ -158,10 +164,10 @@ const SuggestedStores = ({
                 </td>
                 <td className={styles.td1}>
                   <span style={{ textTransform: "uppercase" }}>
-                    {element?.status.slice(0, 1)}
+                    {element.status?.slice(0, 1)}
                   </span>
                   <span style={{ textTransform: "lowercase" }}>
-                    {element?.status.slice(1)}
+                    {element.status?.slice(1)}
                   </span>
                 </td>
                 <td className={styles.td1}>
@@ -180,7 +186,7 @@ const SuggestedStores = ({
             ))}
           </tbody>
         </table>
-        {openStoreSuggestion && (
+        {openStoreSuggestion && supplier && (
           <div
             style={{
               position: "absolute",
@@ -195,8 +201,7 @@ const SuggestedStores = ({
           >
             <div
               style={{
-                background: `url(${selected?.supplier?.background_picture
-                  })`,
+                background: `url(${supplier.background_picture})`,
                 width: "100%",
                 backgroundPosition: "center",
                 backgroundSize: "cover",
@@ -224,7 +229,7 @@ const SuggestedStores = ({
                 <p style={{ marginLeft: ".2rem" }}>
                   {" "}
                   {moment(
-                    selected?.supplier?.createdAt
+                    supplier.createdAt
                   ).format("MMMM Do, YYYY")}
                 </p>
               </p>
@@ -243,14 +248,14 @@ const SuggestedStores = ({
                   textTransform: "capitalize",
                 }}
                 className={
-                  selected?.supplier?.status === "PENDING"
+                  supplier.status === "PENDING"
                     ? styles.statusText2
-                    : selected?.supplier?.status === "PUBLIC"
+                    : supplier.status === "PUBLIC"
                       ? styles.statusText
                       : styles.rejected
                 }
               >
-                {selected?.supplier?.status}
+                {supplier.status}
               </p>
               <div className={styles.status_update}>
                 <div
@@ -258,32 +263,24 @@ const SuggestedStores = ({
                   className={styles.select_box}
                 >
                   <p style={{ textTransform: "capitalize" }}>
-                    {storeStatus.length > 0
-                      ? storeStatus
-                      : selected?.supplier?.status}
+                    {supplier.status}
                   </p>
                   <ArrowDropDownIcon className={styles.select_box_icon} />
                 </div>
                 {changeStoreStatus && (
                   <div className={styles.select_options2}>
                     <p
-                      onClick={() => {
-                        updateStoreStatus("PUBLIC", selected.supplier._id)
-                      }}
+                      onClick={() => applyStatus("PUBLIC")}
                     >
                       Public
                     </p>
                     <p
-                      onClick={() =>
-                        updateStoreStatus("PENDING", selected.supplier._id)
-                      }
+                      onClick={() => applyStatus("PENDING")}
                     >
                       Pending
                     </p>
                     <p
-                      onClick={() =>
-                        updateStoreStatus("REJECTED", selected.supplier._id)
-                      }
+                      onClick={() => applyStatus("REJECTED")}
                     >
                       Rejected
                     </p>
@@ -291,12 +288,7 @@ const SuggestedStores = ({
                 )}
               </div>
             </div>
-            <Store
-              store={selected.supplier}
-              items={
-                selected.items
-              }
-            />
+            <Store store={supplier} items={items} />
           </div>
         )}
       </div >
