@@ -35,7 +35,8 @@ jobs:
           const privateFields = new Set([
             'password', 'passwordHash', 'tokens', 'token', 'accessToken', 'refreshToken',
             'passwordResetToken', 'emailValidationToken', 'emailVerificationChallenge',
-            'emailVerificationOtp', 'emailVerificationCode', 'otp',
+            'emailVerificationOtp', 'emailVerificationCode', 'otp', 'email_token',
+            'email_token_expires_at', 'email_token_attempts', 'email_token_sent_at',
           ]);
 
           function hasPrivateFields(value) {
