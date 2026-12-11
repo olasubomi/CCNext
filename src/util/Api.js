@@ -1,6 +1,5 @@
 import Axios from "axios";
 import { BASE_URL_LIVE, BASE_URL_DEV } from "../../api";
-import createAuthRefreshInterceptor from "axios-auth-refresh";
 
 const base_url = process.env.NODE_ENV === "development" ? BASE_URL_DEV : BASE_URL_LIVE;
 if (!base_url) {
@@ -15,13 +14,17 @@ let axios = Axios.create({
   // timeout: 2000000
 });
 
+function usesPublicAuth(config) {
+  return config?.publicAuth === true ||
+    /^\/user\/(signin|signup|forgotpassword|resetpassword|google\/signin)(\?|$)/.test(config?.url || "");
+}
+
 // Move the interceptors setup into a separate function
 const setupAxiosInterceptors = () => {
   axios.interceptors.request.use(
     (config) => {
       const token = localStorage.getItem("x-auth-token");
-      const publicAuthRoute = /^\/user\/(signin|signup|forgotpassword|resetpassword|google\/signin)(\?|$)/.test(config.url || "");
-      if (token && !publicAuthRoute) {
+      if (token && !usesPublicAuth(config)) {
         config.headers.Authorization = `Bearer ${token}`;
       } else {
         delete config.headers.Authorization;
@@ -37,12 +40,11 @@ const setupAxiosInterceptors = () => {
     (response) => response,
     async (error) => {
       const originalRequest = error.config;
-      const publicAuthRoute = /^\/user\/(signin|signup|forgotpassword|resetpassword|google\/signin)(\?|$)/.test(originalRequest?.url || "");
       const refreshToken = localStorage.getItem("x-auth-refresh-token");
       if (
         error.response?.status === 401 &&
         originalRequest &&
-        !publicAuthRoute &&
+        !usesPublicAuth(originalRequest) &&
         !originalRequest._retry &&
         refreshToken
       ) {

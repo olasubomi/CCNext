@@ -18,23 +18,37 @@ const style = {
 };
 
 export default function UserVerification({ next, open, setOpen, type, setType, sendEmailOTPFunc, requestnumberFunc, formState, setFormState }) {
-  const handleOpen = () => setOpen(true);
+  const [sending, setSending] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const sendLock = React.useRef(false);
   const handleClose = () => setOpen(false);
-  console.log("type",type);
-  localStorage.setItem("type", type );
-  const handleOption = (title) => {
-    console.log(title);
-    setType(title)
-    if(title  =='Email Address') { 
-      sendEmailOTPFunc({ email: formState?.email})
-    }else {
-      requestnumberFunc({ number: formState?.phone_number})
-    }
 
-    return setTimeout(() => {
-      next();   
-      }, 1000);
-  };
+  async function handleOption(title) {
+    if (sendLock.current) return;
+    if (title !== "Email Address") {
+      setType(title);
+      requestnumberFunc({ number: formState?.phone_number });
+      setTimeout(next, 1000);
+      return;
+    }
+    sendLock.current = true;
+    setSending(true);
+    setError("");
+    try {
+      const result = await sendEmailOTPFunc({ email: formState?.email });
+      if (result?.success === true) {
+        setType(title);
+        next();
+      } else {
+        setError(result?.message || "Unable to request a verification code. Try again.");
+      }
+    } catch {
+      setError("Unable to request a verification code. Try again.");
+    } finally {
+      sendLock.current = false;
+      setSending(false);
+    }
+  }
 
   return (
     <div>
@@ -46,8 +60,8 @@ export default function UserVerification({ next, open, setOpen, type, setType, s
       >
         <Box sx={style} style={{borderRadius:"8px"}}>
           <div className="verification">
-            <h3>Complete your Registration</h3>
-            <p>
+            <h3 id="modal-modal-title">Complete your Registration</h3>
+            <p id="modal-modal-description">
               Almost there! To complete your registration, please choose an
               option to receive 6-digit verification code.
               <br />
@@ -63,7 +77,8 @@ export default function UserVerification({ next, open, setOpen, type, setType, s
                   'We will send a verification code to your email address, kindly open your mail to continue.'
                 }
                 action={handleOption}
-                buttonTitle={'Verify with Email'}
+                buttonTitle={sending ? 'Requesting code…' : 'Verify with Email'}
+                disabled={sending}
               />
               <hr />
               <VerificationOption
@@ -74,7 +89,9 @@ export default function UserVerification({ next, open, setOpen, type, setType, s
                 }
                 action={handleOption}
                 buttonTitle={'Verify with Phone Number'}
+                disabled={sending}
               />
+              {error && <p role="alert">{error}</p>}
             </div>
           </div>
         </Box>
@@ -83,7 +100,7 @@ export default function UserVerification({ next, open, setOpen, type, setType, s
   );
 }
 
-const VerificationOption = ({ Icon, title, subtitle, action, buttonTitle }) => {
+const VerificationOption = ({ Icon, title, subtitle, action, buttonTitle, disabled }) => {
   return (
     <div className="option">
       <div className="img">
@@ -94,7 +111,7 @@ const VerificationOption = ({ Icon, title, subtitle, action, buttonTitle }) => {
         <small>{subtitle}</small>
       </div>
       <div className="button">
-        <button className="verification-button" onClick={() => action(title)}>
+        <button type="button" className="verification-button" disabled={disabled} onClick={() => action(title)}>
           {buttonTitle}
         </button>
       </div>

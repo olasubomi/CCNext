@@ -1,0 +1,48 @@
+.verification {
+  display: grid;
+  gap: 0.75rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.verification p {
+  margin: 0;
+}
+
+.verification form {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.actions input,
+.actions button {
+  min-height: 44px;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+}
+
+.actions input {
+  max-width: 100%;
+  width: 9rem;
+  border: 1px solid #777;
+  font-size: 1rem;
+}
+
+.actions button {
+  background: #186438;
+  border: 1px solid #186438;
+  color: white;
+  font-weight: 600;
+}
+
+.actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

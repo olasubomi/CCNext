@@ -1,57 +1,36 @@
-import * as React from 'react';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Typography from '@mui/material/Typography';
-import Modal from '@mui/material/Modal';
-import IconButton from '@mui/material/IconButton';
-import CloseIcon from '@mui/icons-material/Close';
-import EmailIcon from '@mui/icons-material/Email';
-import PhoneAndroidIcon from '@mui/icons-material/PhoneAndroid';
-import img_logo from "../../../public/assets/logos/CC_Logo_no_bg.png";
+import Box from "@mui/material/Box";
+import IconButton from "@mui/material/IconButton";
+import Modal from "@mui/material/Modal";
+import CloseIcon from "@mui/icons-material/Close";
 
 const style = {
-  position: 'absolute',
-  top: '50%',
-  left: '50%',
-  transform: 'translate(-50%, -50%)',
-  width: '90%', // Adjusted width for responsiveness
-  maxWidth: 500, // Maximum width for larger screens
-  bgcolor: 'background.paper',
-  borderRadius: '8px',
+  position: "absolute",
+  top: "50%",
+  left: "50%",
+  transform: "translate(-50%, -50%)",
+  width: "90%",
+  maxWidth: 500,
+  bgcolor: "background.paper",
+  borderRadius: "8px",
 };
-export default function ForgotPasswordVerifier({open, setOpen, status, message }) {
-  
-  const handleOpen = () => setOpen(true);
-  const handleClose = () => setOpen(false);
-  const handleOption = (title) => {
-console.log(title)
-  }
+
+export default function ForgotPasswordVerifier({ open, setOpen, message }) {
+  const close = () => setOpen(false);
 
   return (
-    <div> 
-      <Modal
-        open={open}
-        onClose={handleClose}
-        aria-labelledby="modal-modal-title"
-        aria-describedby="modal-modal-description"
-      >
-        <Box sx={style}>
-          <IconButton aria-label="Close reset link confirmation" onClick={handleClose} sx={{ position: 'absolute', top: 8, right: 8, zIndex: 1 }}>
-            <CloseIcon />
-          </IconButton>
-          <div className='verification'>
-          <div className='withbg' >  {status === 'success' ? <img className='success-img' src="/assets/signup/15179-confirm-popup 1.svg" alt="Signup" /> : <img className='success-img' src="/assets/signup/15179-confirm-popup 1.svg" alt="Signup" style={{color: 'red'}} /> }  </div>
-            <h3>{status === 'success' ? 'Reset Link Sent' : 'Unable to Send Reset Email'}</h3>
-            <p>{message } </p>
-           
- 
-
-
-</div>
- 
-             
-        </Box>
-      </Modal>
-    </div>
+    <Modal open={open} onClose={close} aria-labelledby="reset-request-title" aria-describedby="reset-request-message">
+      <Box sx={style}>
+        <IconButton aria-label="Close reset request confirmation" onClick={close} sx={{ position: "absolute", top: 8, right: 8, zIndex: 1 }}>
+          <CloseIcon />
+        </IconButton>
+        <div className="verification">
+          <div className="withbg">
+            <img className="success-img" src="/assets/signup/15179-confirm-popup 1.svg" alt="" />
+          </div>
+          <h3 id="reset-request-title">Password Reset Requested</h3>
+          <p id="reset-request-message">{message}</p>
+        </div>
+      </Box>
+    </Modal>
   );
 }

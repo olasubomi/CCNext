@@ -34,6 +34,7 @@ import { UserIcon } from "../../src/components/icons";
 import axios from "../../src/util/Api";
 import PhoneInput from "react-phone-input-2";
 import { getUser } from "../../src/actions";
+import EmailVerification from "../../src/components/EmailVerification";
 import AddIcon from "@mui/icons-material/Add";
 import _Switch from "react-switch";
 import {
@@ -103,7 +104,7 @@ const UserProfile = (props) => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [profileImageFailed, setProfileImageFailed] = useState(false);
-  const { authUser } = useSelector((state) => state.Auth);
+  const { authUser, isAuthenticated } = useSelector((state) => state.Auth);
   const selectedUserType = useSelector(
     (state) => state.userType.selectedUserType
   );
@@ -716,6 +717,18 @@ const UserProfile = (props) => {
               <>
                 <div id='basic-information' className={styles.profile_basic_info_con}>
                   <h3>Basic Information</h3>
+                  {isAuthenticated && authUser?.email && (
+                    <section id="account-verification" aria-label="Account verification">
+                      <p>Account status: {authUser.isVerified === true ? "Verified" : "Unverified"}</p>
+                      <EmailVerification
+                        key={authUser._id + "/" + authUser.email}
+                        email={authUser.email}
+                        signedIn
+                        verified={authUser.email_verified === true}
+                        allowExistingCode
+                      />
+                    </section>
+                  )}
                   <div className={styles.profile_basic_info}>
                     <div className={styles.profile_image_con}>
                       <div className={styles.profile_image}>
