@@ -4,13 +4,14 @@ import styles from "../grocery/grocery.module.css";
 import { CardDropdown } from "../dropdown/dropdown";
 import { useMediaQuery } from "../../hooks/usemediaquery";
 import Frame from "../../../public/assets/logos/Frame.png";
+import { groceryRowId } from "../grocery/GroceryCartSelection";
 
 export const MobileTable = ({
   itemList,
   deleteItemFromGrocery,
   toggle,
-  addItemsToCart,
-  cartHasItem,
+  selectedRows,
+  selectRow,
   open,
   setOpen,
 }) => {
@@ -27,7 +28,7 @@ export const MobileTable = ({
             {element.hasOwnProperty("itemData") ? (
               <tr key={element?.itemData?._id} className={styles.tr2}>
                 <td className={styles.td}>
-                  <input type="checkbox" className={styles.check1} />
+                  <input type="checkbox" className={styles.check1} disabled />
                 </td>
                 <td
                   className={styles.td2}
@@ -69,7 +70,7 @@ export const MobileTable = ({
             ) : element.hasOwnProperty("other") ? (
               <tr key={element?.other?._id} className={styles.tr2}>
                 <td className={styles.td}>
-                  <input type="checkbox" className={styles.check1} />
+                  <input type="checkbox" className={styles.check1} disabled />
                 </td>
                 <td
                   className={styles.td2}
@@ -117,11 +118,10 @@ export const MobileTable = ({
                 <td className={styles.td}>
                   <input
                     name={element?.item?.item_name}
+                    aria-label={`Select ${element?.item?.item_name}`}
                     value={element?.item?.item_name}
-                    checked={cartHasItem(element.item)}
-                    onChange={(e) => {
-                      addItemsToCart(element.item, true);
-                    }}
+                    checked={selectedRows.includes(groceryRowId(element))}
+                    onChange={event => selectRow(element, event.target.checked)}
                     type="checkbox"
                     className={styles.check1}
                   />
