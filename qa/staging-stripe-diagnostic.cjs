@@ -20,6 +20,10 @@ const priorAttempts = [...PRE_SUBMIT_ATTEMPTS, {
   run: "48842808580", head: "87fc0b56c677ac61050d98ba6fb5fbdb0794ab89",
   failure: "Stopped during Selecting a single Stripe Pay control before payment submission. A request or browser check failed.",
   requiresRecoveredCheckout: true,
+}, {
+  run: "48843833846", head: "24a7504f573093c8720db1026cc42584c1f10673",
+  failure: "Stopped during Selecting a single Stripe Pay control before payment submission. The Stripe card form did not expose a supported Pay control.",
+  requiresRecoveredCheckout: true,
 }];
 
 let phase = "workflow-identity";
@@ -182,6 +186,7 @@ function inspectPaymentControls() {
       tag, type, visible_name: nameClass(visibleLabel), aria_name: nameClass(element.getAttribute("aria-label")),
       labelled_name: nameClass(labelledBy), title_name: nameClass(element.getAttribute("title")),
       marker: markerClass(element.getAttribute("data-testid")),
+      default_button_type: tag === "button" && !element.hasAttribute("type"),
       submit_class: element.classList.contains("SubmitButton"), form: enclosing ? "enclosed" : associated ? "associated" : "none",
       form_has_card_marker: !!associated?.querySelector("input#cardNumber,input[autocomplete=cc-number],iframe[title*='card number' i]"),
       enabled: !element.matches(":disabled") && !element.closest("[inert],[aria-disabled='true']"),
@@ -386,18 +391,18 @@ async function inspectExistingPage(browser, hostedUrl) {
       blocked_provider_posts: blockedProviderMutation, approved_provider_init_posts: providerInit,
       approved_provider_child_reads: extraChildReads,
     });
-    const priority = key => Number(!key.startsWith("forwarded_ok/"));
-    const observed = [...buckets.entries()].sort((left, right) => priority(right[0]) - priority(left[0]) || right[1] - left[1]);
-    for (const [group, count] of observed.slice(0, 24)) report({ traffic_group: group, count });
-    report({ unreported_traffic_groups: Math.max(0, observed.length - 24) });
     const controls = [...payControlGroups.entries()].map(([group, count]) => ({ ...JSON.parse(group), count }));
     const priorityControl = control => control.submit_class || control.type === "submit" ||
       [control.visible_name, control.aria_name, control.labelled_name, control.title_name]
         .some(name => /^(?:pay|process|submit)/.test(name)) ||
       !["none", "other"].includes(control.marker);
-    controls.sort((left, right) => Number(priorityControl(right)) - Number(priorityControl(left)) || right.count - left.count);
-    for (const control of controls.slice(0, 24)) report({ payment_control: true, ...control });
-    report({ unreported_payment_control_groups: Math.max(0, controls.length - 24) });
+    const relevant = controls.filter(priorityControl);
+    for (const control of relevant.slice(0, 5)) report({ payment_control: true, ...control });
+    report({ unreported_payment_control_groups: Math.max(0, relevant.length - 5) });
+    const priority = key => Number(!key.startsWith("forwarded_ok/"));
+    const observed = [...buckets.entries()].sort((left, right) => priority(right[0]) - priority(left[0]) || right[1] - left[1]);
+    for (const [group, count] of observed.slice(0, 24)) report({ traffic_group: group, count });
+    report({ unreported_traffic_groups: Math.max(0, observed.length - 24) });
   } finally {
     await context.close();
   }
