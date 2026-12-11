@@ -1,0 +1,69 @@
+name: Staging pickup sandbox smoke
+
+on:
+  push:
+    branches: [qa/staging-purchase-smoke]
+  workflow_dispatch:
+    inputs:
+      backend_sha:
+        description: "Verified live Render staging commit"
+        required: true
+        type: string
+      frontend_sha:
+        description: "Verified live Vercel staging commit"
+        required: true
+        type: string
+      frontend_build_id:
+        description: "Next.js build ID from the verified staging frontend"
+        required: true
+        type: string
+      approve_sandbox_payment:
+        description: "Submit one Stripe sandbox payment and confirm test pickup"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+
+jobs:
+  pickup:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-purchase-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Playwright
+        run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1
+      - name: Install Chromium
+        run: qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify staging and run the controlled pickup smoke
+        env:
+          DEBUG: ''
+          DEBUG_FILE: ''
+          NODE_DEBUG: ''
+          PWDEBUG: '0'
+          QA_BACKEND_STAGE_SHA: ${{ inputs.backend_sha }}
+          QA_FRONTEND_STAGE_SHA: ${{ inputs.frontend_sha }}
+          QA_FRONTEND_STAGE_BUILD_ID: ${{ inputs.frontend_build_id }}
+          QA_APPROVE_SANDBOX_PAYMENT: ${{ inputs.approve_sandbox_payment }}
+          QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          QA_ADMIN_LOGIN: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            node -e 'require("node:fs").writeFileSync("/tmp/chopchow-staging-approval.json", JSON.stringify({ backendSha: process.env.QA_BACKEND_STAGE_SHA, frontendSha: process.env.QA_FRONTEND_STAGE_SHA, frontendBuildId: process.env.QA_FRONTEND_STAGE_BUILD_ID }))'
+            node qa/staging-purchase-smoke.cjs /tmp/chopchow-staging-approval.json
+          else
+            node qa/staging-purchase-smoke.cjs
+          fi

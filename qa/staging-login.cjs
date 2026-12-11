@@ -82,7 +82,7 @@ async function responseResult(response, page, onVerified) {
     () => Boolean(localStorage.getItem("x-auth-token")), null, { timeout: 5_000 }
   );
   await session.dispose();
-  await onVerified?.(body.data);
+  await onVerified?.(body.data, page);
   return RESULT.success;
 }
 
@@ -209,8 +209,12 @@ async function run() {
   }
 }
 
-run().catch(() => {
-  // Playwright errors can contain filled values or authenticated request details.
-  console.error("The staging login runner could not finish.");
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  run().catch(() => {
+    // Playwright errors can contain filled values or authenticated request details.
+    console.error("The staging login runner could not finish.");
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { API, FRONTEND, RESULT, checkLogin, forwardWithoutRedirects, readAccounts };
