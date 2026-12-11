@@ -1,0 +1,68 @@
+name: Staging storefront API read
+
+on:
+  push:
+    branches: [qa/staging-store-access]
+    paths: ['.github/workflows/staging-store-api-read.yml']
+
+permissions: {}
+
+jobs:
+  scope:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-store-access'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Sign in to staging and read store permissions
+        env:
+          CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const origin = 'https://chopchowserver2.onrender.com';
+          async function send(path, init = {}) {
+            return fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(18_000) });
+          }
+          async function check(role) {
+            const email = process.env[role.toUpperCase() + '_EMAIL'];
+            const password = process.env[role.toUpperCase() + '_PASSWORD'];
+            if (!email || !password) return 'Missing secrets';
+            const signIn = await send('/api/user/signin', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password }),
+            });
+            if (signIn.status === 401) return 'Invalid credentials';
+            if (!signIn.ok) return 'Sign-in HTTP ' + signIn.status;
+            const { data } = await signIn.json();
+            if (data?.isVerified === false) return 'Unverified account';
+            if (data?.isVerified !== true || typeof data.token !== 'string' ||
+              typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
+            const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
+            const [stores, purchasing, moderation] = await Promise.all([
+              send('/api/stores/user/' + data.user._id, { headers }),
+              send('/api/stores/inventory-v2/managed-stores', { headers }),
+              send('/api/stores/moderation/list/1', { headers }),
+            ]);
+            if (!stores.ok || !purchasing.ok) return 'Store read HTTP ' + stores.status + ', purchasing HTTP ' + purchasing.status;
+            const storefronts = (await stores.json()).data;
+            const assignments = (await purchasing.json()).stores;
+            if (!Array.isArray(storefronts) || !Array.isArray(assignments)) return 'Unexpected store response';
+            const id = storefronts[0]?._id;
+            let details = 'no storefront';
+            if (typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)) {
+              details = 'HTTP ' + (await send('/api/stores/manage/' + id, { headers })).status;
+            }
+            return 'Verified; storefronts ' + storefronts.length + ', purchasing assignments ' + assignments.length +
+              ', assigned storefront detail ' + details + ', moderation HTTP ' + moderation.status;
+          }
+          for (const role of ['Customer', 'Supplier', 'Admin']) {
+            let result;
+            try { result = await check(role); } catch { result = 'Server or network error'; }
+            console.log('::notice title=Staging storefront API ' + role + '::' + result);
+            if (!result.startsWith('Verified;')) process.exitCode = 1;
+          }
+          JS
