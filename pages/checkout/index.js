@@ -8,7 +8,6 @@ import Footer from "../../src/components/Footer/Footer";
 import api from "../../src/util/Api";
 import styles from "../../src/components/Checkout/verifiedCheckout.module.css";
 
-const REGIONS = { SAN_DIEGO_CA: "San Diego, California", CHARLOTTE_NC: "Charlotte, North Carolina", DURHAM_NC: "Durham, North Carolina" };
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const money = cents => dollars.format(cents / 100);
 const statusText = {
@@ -17,10 +16,20 @@ const statusText = {
   PAYMENT_FAILED: "The payment session expired", CANCELLED: "Checkout cancelled", REFUNDED: "Payment refunded"
 };
 function errorMessage(err) { return err?.response?.data?.message || "We couldn’t reach checkout. Please try again."; }
+function validRegion(region) {
+  return typeof region === "string" && region.length <= 64 && /^[A-Z0-9]+(?:_[A-Z0-9]+)*$/.test(region);
+}
+function regionLabel(region) {
+  if (!validRegion(region)) return "";
+  const words = region.split("_");
+  const abbreviation = words.length > 1 && /^[A-Z]{2}$/.test(words.at(-1)) ? words.pop() : "";
+  const name = words.map(word => word[0] + word.slice(1).toLowerCase()).join(" ");
+  return abbreviation ? `${name}, ${abbreviation}` : name;
+}
 function supplierId(value) {
   if (Array.isArray(value)) return value.length === 1 ? supplierId(value[0]) : "";
   const id = value?._id || value;
-  return typeof id === "string" && /^[a-f\d]{24}$/i.test(id) ? id : "";
+  return typeof id === "string" && /^[a-f\d]{24}$/i.test(id) ? id.toLowerCase() : "";
 }
 function attemptKey(hash) {
   const customer = JSON.parse(localStorage.getItem("user") || "{}")?._id || "";
@@ -92,6 +101,7 @@ function Receipt({ id, back, onSignIn }) {
     lock.current = false; setBusy(false);
   }
   const state = group?.payment_state || group?.status;
+  const location = regionLabel(group?.fulfillment?.region);
   return <>
     <h1>{group ? statusText[state] || "Checkout" : "Your checkout"}</h1>
     {!group && !error && <p role="status">Loading your checkout…</p>}
@@ -99,7 +109,7 @@ function Receipt({ id, back, onSignIn }) {
     {signIn && <button className={styles.primary} onClick={onSignIn}>Sign in to view checkout</button>}
     {group && <>
       <p className={styles.meta}>Checkout {id}</p>
-      <p>{group.fulfillment?.method === "PICKUP" ? "Pickup" : "Delivery"} · {REGIONS[group.fulfillment?.region]}</p>
+      <p>{group.fulfillment?.method === "PICKUP" ? "Pickup" : "Delivery"}{location && ` · ${location}`}</p>
       {group.fulfillment?.address && <p>{group.fulfillment.address}, {group.fulfillment.postal_code}</p>}
       {group.status === "DRAFT" && <p>{group.payment_configured ? "Your basket is saved. Continue to Stripe to make one payment for your basket." : "Your basket is saved. Stripe test payments are awaiting setup on staging."}</p>}
       {group.status === "PAYMENT_PENDING" && <p role="status">{state === "RETRY_PAYMENT" ? "Stripe could not confirm your payment. Retry using this checkout." : "We’ll check the same payment again. You can also return to Stripe to finish."}</p>}
@@ -117,7 +127,10 @@ function readReturnDraft(key) {
   if (typeof window === "undefined") return null;
   try {
     const value = JSON.parse(sessionStorage.getItem(key));
-    if (value?.expires > Date.now() && REGIONS[value.region] && ["PICKUP","DELIVERY"].includes(value.method)) return value;
+    if (value?.expires > Date.now() && validRegion(value.region) && ["PICKUP", "DELIVERY"].includes(value.method)) {
+      const request = JSON.parse(value.requestKey || "null");
+      return { ...value, items: Array.isArray(request?.items) ? request.items : [] };
+    }
     sessionStorage.removeItem(key);
   } catch { /* The basket is still usable when browser storage is unavailable. */ }
   return null;
@@ -127,7 +140,6 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   const [sample, setSample] = useState(null), [sampleVersion, setSampleVersion] = useState(0);
   const draftKey = sampleMode ? "checkout-signin:sample" : "checkout-signin:basket";
   const [returnDraft] = useState(() => readReturnDraft(draftKey));
-  const [region, setRegion] = useState(returnDraft?.region || (sampleMode ? "DURHAM_NC" : "SAN_DIEGO_CA"));
   const [method, setMethod] = useState(returnDraft?.method || "PICKUP");
   const [address, setAddress] = useState(returnDraft?.address || ""), [zip, setZip] = useState(returnDraft?.zip || "");
   const [offers, setOffers] = useState(null), [selected, setSelected] = useState(returnDraft?.selected || {});
@@ -144,7 +156,8 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     return () => { active = false; };
   }, [sampleMode, sampleVersion]);
   const lines = useMemo(() => sampleMode ? sample?.items || [] : (Array.isArray(cart) ? cart : []).map(line => ({
-    item: supplierId(line.itemId), store: supplierId(line.storeId), quantity: Number(line.amount), name: line.name || "Basket item"
+    item: supplierId(line.itemId), store: supplierId(line.storeId), quantity: Number(line.amount),
+    name: line.name || "Basket item", storeName: line.storeName,
   })), [cart, sampleMode, sample]);
   const itemKey = JSON.stringify([...new Set(lines.map(line => line.item))].sort());
   useEffect(() => {
@@ -153,32 +166,47 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     const items = JSON.parse(itemKey);
     if (items.length && items.every(Boolean)) {
       setError("");
-      api.post("/order/checkout/options", { items, region }).then(({ data }) => { if (active) setOffers(data); })
+      api.post("/order/checkout/options", { items }).then(({ data }) => {
+        if (!active) return;
+        if (Array.isArray(data)) setOffers(data.filter(offer => validRegion(offer?.region)));
+        else setError("Supplier availability could not be checked. Please try again.");
+      })
         .catch(err => { if (active) setError(errorMessage(err)); });
     } else if (items.length) setError("An older basket item is missing its catalog ID. Remove it and add it again.");
     return () => { active = false; };
-  }, [itemKey, region, offersVersion]);
-  function storeFor(line) {
-    const choices = (offers || []).filter(o => o.item === line.item);
-    const picked = selected[line.item + "/" + line.store];
-    if (picked !== undefined) return choices.some(o => o.store === picked) ? picked : "";
-    if (choices.some(o => o.store === line.store)) return line.store;
-    return choices.length === 1 && !line.store ? choices[0].store : "";
-  }
+  }, [itemKey, offersVersion]);
+  const basketLines = lines.map((line, index) => {
+    const choices = (offers || []).filter(offer => offer.item === line.item);
+    const key = `${line.item}/${line.store}`;
+    const previous = returnDraft?.items[index];
+    // Earlier drafts may have picked the only available offer without saving it in `selected`.
+    const previousStore = previous?.item === line.item && previous.quantity === line.quantity
+      ? supplierId(previous.store) || undefined : undefined;
+    const picked = line.store || (selected[key] ?? previousStore);
+    const offer = picked === undefined && choices.length === 1
+      ? choices[0] : choices.find(offer => offer.store === picked);
+    return { line, choices, offer, key };
+  });
+  const regions = new Set(basketLines.flatMap(({ offer }) => offer ? [offer.region] : []));
+  const region = regions.size === 1 ? regions.values().next().value : "";
+  const methodFlag = method === "PICKUP" ? "pickup_enabled" : "delivery_enabled";
+  const methodUnavailable = basketLines.some(({ offer }) => offer?.[methodFlag] === false);
+  const ready = Boolean(region) && !methodUnavailable && basketLines.every(({ line, offer }) =>
+    offer && Number.isInteger(line.quantity) && line.quantity > 0);
   const request = { region, method, address: method === "DELIVERY" ? address.trim() : "", postal_code: method === "DELIVERY" ? zip : "",
-    items: lines.map(line => ({ item: line.item, store: storeFor(line), quantity: line.quantity })) };
+    items: basketLines.map(({ line, offer }) => ({ item: line.item, store: offer?.store || "", quantity: line.quantity })) };
   const requestKey = JSON.stringify(request);
   const latest = useRef(requestKey);
   latest.current = requestKey;
-  const currentQuote = quote?.key === requestKey ? quote.data : null;
+  const currentQuote = ready && quote?.key === requestKey ? quote.data : null;
   useEffect(() => {
-    if (!offers || returnDraft?.requestKey !== requestKey) return;
+    if (!ready || returnDraft?.requestKey !== requestKey) return;
     let active = true;
     api.post("/order/checkout/quote", JSON.parse(requestKey)).then(({ data }) => {
       if (active) setQuote({ key: requestKey, data });
     }).catch(err => { if (active) setError(errorMessage(err)); });
     return () => { active = false; };
-  }, [returnDraft, offers, requestKey]);
+  }, [returnDraft, ready, requestKey]);
   function signInWithBasket() {
     try {
       sessionStorage.setItem(draftKey, JSON.stringify({ region, method, zip, address, selected, requestKey, expires: Date.now() + 30 * 60000 }));
@@ -187,7 +215,7 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   }
   async function review(e) {
     e.preventDefault();
-    if (lock.current) return;
+    if (lock.current || !ready) return;
     lock.current = true; setBusy(true); setError(""); setQuote(null); setNeedLogin(false);
     try {
       const { data } = await api.post("/order/checkout/quote", request);
@@ -210,7 +238,6 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
       if (err.response?.status === 409) setQuote(null);
     } finally { lock.current = false; setBusy(false); }
   }
-  const ready = offers && request.items.length > 0 && request.items.every(line => line.store && Number.isInteger(line.quantity) && line.quantity > 0);
   return <>
     <h1>Delivery and payment</h1>
     {sampleMode && <p className={styles.notice}>Staging test basket · Two suppliers in Durham. Prices, tax and delivery fees are test values.</p>}
@@ -218,24 +245,36 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
     {lines.length === 0 && (!sampleMode || sample) && <p>Your basket is empty. <Link href="/marketplace">Browse the marketplace</Link></p>}
     {lines.length > 0 && <form onSubmit={review}>
       <fieldset disabled={busy} className={styles.form}>
-        <label>Fulfillment region<select value={region} onChange={e => { setRegion(e.target.value); setSelected({}); }}>
-          {Object.entries(REGIONS).map(([v, name]) => <option key={v} value={v}>{name}</option>)}
-        </select></label>
+        {region && <p>Fulfillment region · {regionLabel(region)}</p>}
         <section><h2>Your basket</h2>
           {!offers && !error && <p role="status">Checking supplier availability…</p>}
-          {lines.map((line, i) => {
-            const choices = (offers || []).filter(o => o.item === line.item);
-            return <div key={line.item + "-" + i} className={styles.line}>
-              <strong>{choices[0]?.item_name || line.name} × {line.quantity}</strong>
-              {offers && (choices.length ? <label>Supplier<select value={storeFor(line)} onChange={e => setSelected({ ...selected, [line.item + "/" + line.store]: e.target.value })} required>
-                <option value="">Choose a supplier</option>{choices.map(o => <option key={o.store} value={o.store}>{o.store_name} · {money(o.unit_price_cents)} each</option>)}</select></label> :
-                <p>No verified supplier offer is available in this region.</p>)}
-            </div>;
-          })}
+          {basketLines.map(({ line, choices, offer, key }, index) => (
+            <div key={`${key}/${index}`} className={styles.line}>
+              <strong>{offer?.item_name || line.name || "Basket item"} × {line.quantity}</strong>
+              {offers && (line.store ? (
+                offer ? <p>{offer.store_name} · {money(offer.unit_price_cents)} each</p>
+                  : <p>{line.storeName ? `${line.storeName} no longer offers this item.` : "Your selected supplier no longer offers this item."} Return to your cart to update it.</p>
+              ) : choices.length ? (
+                <label>Supplier<select value={offer?.store || ""} onChange={e => {
+                  const store = e.target.value;
+                  setSelected(current => ({ ...current, [key]: store }));
+                }} required>
+                  <option value="">Choose a supplier</option>
+                  {choices.map(choice => <option key={choice.store} value={choice.store}>
+                    {choice.store_name} · {regionLabel(choice.region)} · {money(choice.unit_price_cents)} each
+                  </option>)}
+                </select></label>
+              ) : <p>No verified supplier offer is available for this item.</p>)}
+            </div>
+          ))}
         </section>
+        {regions.size > 1 && <p role="alert" className={styles.error}>Your selected suppliers serve different regions. Place a separate order for each region.</p>}
         <fieldset className={styles.methods}><legend>Fulfillment</legend>
           {["PICKUP","DELIVERY"].map(v => <label key={v}><input type="radio" name="method" checked={method === v} onChange={() => setMethod(v)} />{v === "PICKUP" ? "Pickup" : "Delivery"}</label>)}
         </fieldset>
+        {regions.size <= 1 && methodUnavailable && <p role="alert" className={styles.error}>
+          At least one selected supplier does not offer {method === "PICKUP" ? "pickup" : "delivery"}.
+        </p>}
         {method === "DELIVERY" && <><label>Full delivery address<input value={address} maxLength={300} minLength={3} autoComplete="street-address" required onChange={e => setAddress(e.target.value)} /></label>
           <label>ZIP code<input value={zip} pattern="[0-9]{5}" inputMode="numeric" maxLength={5} autoComplete="postal-code" required onChange={e => setZip(e.target.value)} /></label></>}
         <button className={styles.primary} disabled={!ready || busy}>{busy ? "Checking…" : "Review supplier totals"}</button>
