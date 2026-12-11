@@ -5,7 +5,9 @@ on:
     branches: [qa/ccd-357-alias-86dba76]
     paths: ['.github/workflows/verify-ccd-357-staging-alias.yml']
 
-permissions: {}
+permissions:
+  contents: read
+  deployments: read
 
 jobs:
   verify:
@@ -14,6 +16,8 @@ jobs:
     timeout-minutes: 4
     steps:
       - name: Compare the public staging and exact deployment builds
+        env:
+          STAGING_VERIFY_GITHUB_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -23,13 +27,17 @@ jobs:
           const api = 'https://api.github.com/repos/olasubomi/CCNext/';
           const staging = new URL('https://staging.chopchow.app/login');
 
-          async function read(url) {
-            return fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+          async function read(url, headers) {
+            return fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
           }
 
           async function readGitHub(path) {
-            const response = await read(new URL(path, api));
-            assert.equal(response.status, 200, 'GitHub metadata request failed.');
+            const target = new URL(path, api);
+            assert.ok(target.href.startsWith(api), 'Unexpected deployment metadata destination.');
+            const token = process.env.STAGING_VERIFY_GITHUB_TOKEN;
+            assert.ok(token, 'The read-only GitHub Actions token is unavailable.');
+            const response = await read(target, { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' });
+            assert.ok(response.ok, 'GitHub metadata HTTP ' + response.status + '.');
             return response.json();
           }
 
@@ -79,14 +87,15 @@ jobs:
             assert.equal(stagingBuild, immutableBuild, 'The staging alias returned a different build from the exact deployment.');
             const branch = await readGitHub('branches/staging-main');
             assert.equal(branch.commit.sha, expectedCommit, 'staging-main moved during verification.');
-            console.log('Staging alias, deployment ' + deployment.id + ', and commit ' + expectedCommit +
+            console.log('::notice title=Staging alias verification::Staging alias, deployment ' + deployment.id + ', and commit ' + expectedCommit +
               ' match Next.js build ' + stagingBuild + '.');
           }
 
           try {
             await verify();
           } catch (error) {
-            console.error(error.name === 'AssertionError' ? error.message : 'The public deployment verification could not finish.');
+            const reason = error.name === 'AssertionError' ? error.message : 'The public deployment verification could not finish.';
+            console.error('::error title=Staging alias verification::' + reason);
             process.exitCode = 1;
           }
           NODE
