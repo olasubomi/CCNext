@@ -56,6 +56,12 @@ const PRE_SUBMIT_ATTEMPTS = [
     failure: "Stopped during Selecting a single Stripe Pay control before payment submission. A request or browser check failed.",
     requiresRecoveredCheckout: true,
   },
+  {
+    run: "48843833846",
+    head: "24a7504f573093c8720db1026cc42584c1f10673",
+    failure: "Stopped during Selecting a single Stripe Pay control before payment submission. The Stripe card form did not expose a supported Pay control.",
+    requiresRecoveredCheckout: true,
+  },
 ];
 const fixtureId = suffix => "cc48100000000000000000" + suffix;
 const FIXTURES = [
@@ -278,15 +284,14 @@ async function verifyVisibleStripeFixture(page, checkpoint) {
   reportCheck("Verified the official Stripe origin and visible USD $6.30 at " + checkpoint + ".");
 }
 
-async function uniquePayControl(page) {
-  const marked = page.locator("button[data-testid='hosted-payment-submit-button'], button[data-testid='checkout-payment-submit-button'], form button.SubmitButton[type='submit']")
-    .filter({ visible: true });
-  const cardForm = page.locator("form").filter({ has: page.locator(stripeCardNumber) });
-  const native = cardForm.locator("button[type='submit'], input[type='submit']").filter({ visible: true });
-  await marked.or(native).first().waitFor({ state: "visible", timeout: 12_000 }).catch(() => {
+async function uniquePayControl(cardNumber) {
+  // The card field locator is already scoped to the verified Stripe frame.
+  const cardForm = cardNumber.locator("xpath=ancestor::form[1]");
+  const paymentControl = cardForm.getByRole("button", { name: "Pay", exact: true, disabled: false })
+    .and(cardForm.locator("button[type='submit']")).filter({ visible: true });
+  await paymentControl.first().waitFor({ state: "visible", timeout: 12_000 }).catch(() => {
     throw new SmokeError("The Stripe card form did not expose a supported Pay control.");
   });
-  const paymentControl = await marked.count() > 0 ? marked : native;
   requireCheck(await paymentControl.count() === 1, "A single unambiguous Stripe Pay control was unavailable.");
   return paymentControl;
 }
@@ -379,7 +384,7 @@ async function runStripe(browser, payment, receiptId) {
     const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
     if (postcode) await postcode.fill("27701");
     phase = "Selecting a single Stripe Pay control before payment submission";
-    const submit = await uniquePayControl(page);
+    const submit = await uniquePayControl(number);
     phase = "Verifying Stripe origin and visible amount immediately before payment submission";
     await verifyVisibleStripeFixture(page, "before submission");
     phase = "Stripe sandbox payment submission attempted";
