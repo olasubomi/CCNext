@@ -8,7 +8,7 @@ const {
 } = require("./staging-purchase-smoke.cjs");
 
 const STRIPE = "https://checkout.stripe.com";
-const PINNED_BACKEND = "1b9a757d06f951b225ff5433133fef89c7d4d7ed";
+const PINNED_BACKEND = "f8ba1f151ff02b7601316189b8c8ce2beb98ad1e";
 const priorAttempts = [...PRE_SUBMIT_ATTEMPTS, {
   run: "48718832320", head: "923931448f907660f15936a9bd3d070f18c09750",
   failure: "Stopped during Staging deployment and sandbox fixture. Unexpected HTTP 403.",
@@ -259,6 +259,16 @@ function trafficClass(url, verb, type) {
   return { hostClass, pathClass, method, resource };
 }
 
+function verificationDependency(url) {
+  const host = url.hostname;
+  if (/(?:^|\.)hcaptcha\.(?:com|net)$/.test(host)) return "hcaptcha";
+  if (/(?:^|\.)recaptcha\.net$/.test(host) ||
+    (/(?:^|\.)(?:google\.com|gstatic\.com)$/.test(host) && url.pathname.startsWith("/recaptcha/"))) return "recaptcha";
+  if (host === "challenges.cloudflare.com") return "turnstile";
+  if (/(?:^|\.)stripe\.com$/.test(host) && /captcha|challenge/.test(host)) return "stripe_verification";
+  return /captcha|challenge/i.test(host) ? "other_verification" : null;
+}
+
 async function inspectExistingPage(browser, hostedUrl) {
   const url = sandboxLocation(hostedUrl);
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
@@ -270,6 +280,7 @@ async function inspectExistingPage(browser, hostedUrl) {
   let consoleErrors = 0;
   let extraChildReads = 0;
   const buckets = new Map();
+  const blockedVerification = new Set();
   function countTraffic(request, reason, frameClass) {
     const c = trafficClass(new URL(request.url()), request.method(), request.resourceType());
     const key = [reason, c.hostClass, c.pathClass, c.method, c.resource, frameClass].join("/");
@@ -291,7 +302,11 @@ async function inspectExistingPage(browser, hostedUrl) {
         extraChild = !existing && allowStripeChildRead(target, method, frameClass);
         if (!existing && !extraChild) {
           blockedExternal++;
-          if (/captcha|challenge/i.test(target.hostname)) blockedChallengeOrigin++;
+          const dependency = verificationDependency(target);
+          if (dependency) {
+            blockedChallengeOrigin++;
+            blockedVerification.add(dependency);
+          }
           countTraffic(request, "blocked_origin", frameClass);
           return await route.abort();
         }
@@ -391,6 +406,7 @@ async function inspectExistingPage(browser, hostedUrl) {
       blocked_provider_posts: blockedProviderMutation, approved_provider_init_posts: providerInit,
       approved_provider_child_reads: extraChildReads,
     });
+    report({ blocked_verification_dependency: [...blockedVerification].join(",") || "none" });
     const controls = [...payControlGroups.entries()].map(([group, count]) => ({ ...JSON.parse(group), count }));
     const priorityControl = control => control.submit_class || control.type === "submit" ||
       [control.visible_name, control.aria_name, control.labelled_name, control.title_name]
@@ -444,6 +460,9 @@ async function main() {
     requireCheck(pending);
     phase = "original-open-sandbox-session";
     requireCheck(await backendRef(metadataToken) === PINNED_BACKEND);
+    const status = await read(API + "/api/order/checkout/" + saved.id + "/provider-status", { token });
+    requireCheck(status.session_status === "open" && status.payment_status === "unpaid" &&
+      status.intent_status === null && status.has_payment_error === false);
     // This endpoint retrieves the provider's existing session for a pending checkout.
     const payment = await read(API + "/api/order/checkout/" + saved.id + "/payment", { method: "POST", token });
     const sandboxAttested = payment?.sandbox === true && payment.amount_total === TEST_PRICE && payment.currency === "usd";
