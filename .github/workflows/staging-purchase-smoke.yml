@@ -25,6 +25,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  checks: read
 
 concurrency:
   group: chopchow-staging-pickup-sandbox
@@ -54,6 +56,7 @@ jobs:
           DEBUG_FILE: ''
           NODE_DEBUG: ''
           PWDEBUG: '0'
+          QA_GITHUB_METADATA_TOKEN: ${{ github.token }}
           QA_BACKEND_STAGE_SHA: ${{ inputs.backend_sha }}
           QA_FRONTEND_STAGE_SHA: ${{ inputs.frontend_sha }}
           QA_FRONTEND_STAGE_BUILD_ID: ${{ inputs.frontend_build_id }}

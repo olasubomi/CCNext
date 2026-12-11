@@ -2,6 +2,8 @@
 
 const { readFileSync } = require("node:fs");
 const { setTimeout: delay } = require("node:timers/promises");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const { API, FRONTEND, RESULT, checkLogin, forwardWithoutRedirects, readAccounts } = require("./staging-login.cjs");
 
 const SAMPLE = "/api/order/checkout/sample";
@@ -9,6 +11,8 @@ const QUEUE = "/api/order/supplier-orders";
 const MANAGED = "/api/stores/inventory-v2/managed-stores";
 const CHECKOUT = "/api/order/checkout/";
 const REPO = "olasubomi/CCNext";
+const GITHUB_API = "https://api.github.com";
+const git = promisify(execFile);
 const RUN_BRANCH = "refs/heads/qa/staging-purchase-smoke";
 const ORDER_PAGE = "/dashboard/orders/orders";
 const DOC_DB_REGION = "DURHAM_NC";
@@ -79,13 +83,13 @@ function pinnedConfig(input, env = process.env) {
   };
 }
 
-async function verifyPreSubmitFailure(attempt) {
-  const repoApi = "https://api.github.com/repos/" + REPO;
-  const response = await read(repoApi + "/actions/runs/" + attempt.run + "/attempts/2/jobs");
+async function verifyPreSubmitFailure(attempt, metadataToken) {
+  const repoApi = "/repos/" + REPO;
+  const response = await readMetadata(repoApi + "/actions/runs/" + attempt.run + "/attempts/2/jobs", metadataToken, "Prior Actions job metadata");
   const jobs = response.jobs?.filter(job => job.name === "pickup" && job.workflow_name === "Staging pickup sandbox smoke" &&
     job.conclusion === "failure" && job.head_sha === attempt.head && job.run_attempt === 2);
   requireCheck(jobs?.length === 1 && Number.isSafeInteger(jobs[0].id), "A prior sandbox run could not be verified.");
-  const annotations = await read(repoApi + "/check-runs/" + jobs[0].id + "/annotations");
+  const annotations = await readMetadata(repoApi + "/check-runs/" + jobs[0].id + "/annotations", metadataToken, "Prior Actions failure annotations");
   const smoke = Array.isArray(annotations) ? annotations.filter(entry => entry.path === "qa/staging-purchase-smoke.cjs") : [];
   requireCheck(smoke.some(entry => entry.annotation_level === "failure" && entry.message === attempt.failure) &&
     !smoke.some(entry => /submit control was clicked|passed independent Stripe webhook/i.test(entry.message || "")),
@@ -97,11 +101,17 @@ async function verifyPreSubmitFailure(attempt) {
   }
 }
 
-async function read(url, { method = "GET", token, body, retryKey, format = "json" } = {}) {
+async function read(url, { method = "GET", token, metadataToken, body, retryKey, format = "json", dependency } = {}) {
   const headers = { Accept: format === "html" ? "text/html" : "application/json" };
   if (token) {
     requireCheck(new URL(url).origin === API, "Authentication target was outside staging.");
     headers.Authorization = "Bearer " + token;
+  }
+  if (metadataToken) {
+    const target = new URL(url);
+    requireCheck(target.origin === GITHUB_API && !target.username && !target.password && method === "GET" &&
+      body === undefined && !token, "Unexpected GitHub metadata credential destination.");
+    headers.Authorization = "Bearer " + metadataToken;
   }
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (retryKey) headers["Idempotency-Key"] = retryKey;
@@ -109,8 +119,34 @@ async function read(url, { method = "GET", token, body, retryKey, format = "json
     method, headers, redirect: "error", signal: AbortSignal.timeout(TIMEOUT),
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  requireCheck(response.ok, "Unexpected HTTP " + response.status + ".");
+  if (!response.ok) {
+    const error = new SmokeError((dependency ? dependency + " returned HTTP " : "Unexpected HTTP ") + response.status + ".");
+    error.status = response.status;
+    throw error;
+  }
   return format === "html" ? response.text() : response.json();
+}
+
+function readMetadata(path, metadataToken, dependency) {
+  return read(GITHUB_API + path, { metadataToken, dependency });
+}
+
+async function backendRef(metadataToken) {
+  try {
+    const response = await readMetadata("/repos/olasubomi/ChopChowSD/git/ref/heads/staging-main", metadataToken, "Backend Git ref");
+    return response.object?.sha;
+  } catch (error) {
+    if (!metadataToken || !(error instanceof SmokeError) || ![403, 404].includes(error.status)) throw error;
+    // The default Actions token is scoped to CCNext. This exact, public backend ref is also readable over Git.
+    try {
+      const { stdout } = await git("git", ["ls-remote", "--exit-code", "https://github.com/olasubomi/ChopChowSD.git", "refs/heads/staging-main"], {
+        timeout: TIMEOUT, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      });
+      const ref = stdout.trim().match(/^([a-f0-9]{40})\s+refs\/heads\/staging-main$/);
+      if (ref) return ref[1];
+    } catch { /* Keep the fixed diagnostic and never include Git output. */ }
+    throw new SmokeError("Backend Git ref returned HTTP " + error.status + " and its public Git lookup could not be verified.");
+  }
 }
 
 function validateSample(sample) {
@@ -125,17 +161,16 @@ function nextBuild(html) {
   return state ? JSON.parse(state[1]).buildId : null;
 }
 
-async function verifyDeployment(config) {
-  const githubRoot = "https://api.github.com/repos/olasubomi/";
-  const branchRef = "/git/ref/heads/staging-main";
+async function verifyDeployment(config, metadataToken) {
   const [backend, frontend] = await Promise.all([
-    read(githubRoot + "ChopChowSD" + branchRef),
-    read(githubRoot + "CCNext" + branchRef),
+    backendRef(metadataToken),
+    readMetadata("/repos/" + REPO + "/git/ref/heads/staging-main", metadataToken, "Frontend Git ref"),
   ]);
-  requireCheck(backend.object?.sha === config.backendSha && frontend.object?.sha === config.frontendSha,
+  requireCheck(backend === config.backendSha && frontend.object?.sha === config.frontendSha,
     "Staging branch changed after deployment verification.");
   const [html, sample] = await Promise.all([
-    read(FRONTEND + "/checkout?sample=1", { format: "html" }), read(API + SAMPLE),
+    read(FRONTEND + "/checkout?sample=1", { format: "html", dependency: "Staging checkout page" }),
+    read(API + SAMPLE, { dependency: "Staging sandbox sample" }),
   ]);
   requireCheck(nextBuild(html) === config.frontendBuildId, "Hosted frontend build differs from the verified staging build.");
   validateSample(sample);
@@ -360,13 +395,13 @@ async function onAccountApi(_browser, account, callback) {
   await callback(session.token);
 }
 
-async function runPurchase(config, browser, customer, manager) {
+async function runPurchase(config, browser, customer, manager, metadataToken) {
   const withAccount = config.canPurchase ? onAccount : onAccountApi;
   phase = "Staging deployment and sandbox fixture";
-  await verifyDeployment(config);
+  await verifyDeployment(config, metadataToken);
   if (config.resumeRunId) {
     phase = "Verifying both prior sandbox runs failed before submitting payment";
-    await Promise.all(PRE_SUBMIT_ATTEMPTS.map(verifyPreSubmitFailure));
+    await Promise.all(PRE_SUBMIT_ATTEMPTS.map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
     reportCheck("Verified both earlier attempts stopped before submitting payment and the previous recovery matched the original checkout.");
   }
   phase = "Admin purchasing assignment and supplier queue";
@@ -395,7 +430,7 @@ async function runPurchase(config, browser, customer, manager) {
       reportCheck("Passed staging preflight with verified roles and the exact pickup quote.");
 
       phase = config.resumeRunId ? "Find the existing staging checkout by its original retry key" : "Save a single staging checkout";
-      await verifyDeployment(config);
+      await verifyDeployment(config, metadataToken);
       const saved = await read(API + "/api/order/createOrder", {
         method: "POST", token: customerToken, retryKey: config.retryKey, body: { ...PURCHASE, quote_hash: quote.quote_hash },
       });
@@ -447,26 +482,29 @@ async function runPurchase(config, browser, customer, manager) {
       requireCheck(page?.ok() && new URL(customerPage.url()).origin === FRONTEND, "Customer receipt UI did not load on staging.");
       await customerPage.getByRole("heading", { name: "Your purchase is confirmed", exact: true }).waitFor();
       await customerPage.getByText("Order " + candidate.id + " · picked up", { exact: true }).waitFor();
-      await verifyDeployment(config);
+      await verifyDeployment(config, metadataToken);
     });
   });
 }
 
 async function main() {
+  const metadataToken = process.env.QA_GITHUB_METADATA_TOKEN;
+  delete process.env.QA_GITHUB_METADATA_TOKEN;
   const approval = JSON.parse(readFileSync(process.argv[2] || "qa/staging-purchase-approval.json", "utf8"));
   const config = pinnedConfig(approval);
+  requireCheck(metadataToken, "The GitHub Actions metadata token is unavailable.");
   const accounts = readAccounts();
   const customer = accounts.find(account => account.name === "Customer");
   const manager = accounts.find(account => account.name === "Admin");
   if (!config.canPurchase) {
-    await runPurchase(config, null, customer, manager);
+    await runPurchase(config, null, customer, manager, metadataToken);
     reportCheck("Completed read-only staging preflight: verified deployment, roles, sandbox inventory, and the exact pickup quote.");
     return;
   }
   const { chromium } = require("playwright");
   const browser = await chromium.launch();
   try {
-    await runPurchase(config, browser, customer, manager);
+    await runPurchase(config, browser, customer, manager, metadataToken);
   } finally {
     await browser.close();
   }
