@@ -268,11 +268,23 @@ async function onAccount(browser, account, callback) {
   if (failed) throw failed;
 }
 
+async function onAccountApi(_browser, account, callback) {
+  requireCheck(account?.login && account.password, "Required QA account secrets are missing.");
+  const response = await read(API + "/api/user/signin", {
+    method: "POST", body: { email: account.login, password: account.password },
+  });
+  const session = response?.data;
+  requireCheck(session?.isVerified === true && typeof session.token === "string" && session.token.length > 0,
+    account.name + " did not return a verified staging session.");
+  await callback(session.token);
+}
+
 async function runPurchase(config, browser, customer, manager) {
+  const withAccount = config.canPurchase ? onAccount : onAccountApi;
   phase = "Staging deployment and sandbox fixture";
   await verifyDeployment(config);
   phase = "Admin purchasing assignment and supplier queue";
-  await onAccount(browser, manager, async (managerToken, managerPage) => {
+  await withAccount(browser, manager, async (managerToken, managerPage) => {
     const assignments = await read(API + MANAGED, { token: managerToken });
     requireCheck(Array.isArray(assignments.stores) && FIXTURES.every(fixture =>
       assignments.stores.some(store => store.id === fixture.store && store.name === fixture.storeName)),
@@ -286,15 +298,15 @@ async function runPurchase(config, browser, customer, manager) {
     "Sandbox inventory is unavailable for the selected fixture.");
 
     phase = "Customer sign-in and exact pickup quote";
-    await onAccount(browser, customer, async (customerToken, customerPage) => {
+    await withAccount(browser, customer, async (customerToken, customerPage) => {
       requireCheck(managerToken !== customerToken, "QA Customer and Admin sessions must be distinct.");
       const quote = await read(API + CHECKOUT + "quote", { method: "POST", body: PURCHASE });
       requireCheck(quote.total_cents === TEST_PRICE && quote.currency === "USD" && quote.fulfillment?.method === "PICKUP" &&
         Array.isArray(quote.suppliers) && quote.suppliers.length === 1 && quote.suppliers[0].store === OFFER.store &&
         quote.suppliers[0].line_items?.length === 1 && quote.suppliers[0].line_items[0].item === OFFER.item &&
         /^[0-9a-f]{64}$/.test(quote.quote_hash || ""), "Staging fixture quote did not preserve supplier, quantity and price.");
-      reportCheck("Passed read-only staging preflight with verified roles and the exact pickup quote.");
       if (!config.canPurchase) return;
+      reportCheck("Passed staging preflight with verified roles and the exact pickup quote.");
 
       phase = "Save a single staging checkout";
       await verifyDeployment(config);
@@ -334,7 +346,6 @@ async function runPurchase(config, browser, customer, manager) {
       await customerPage.getByRole("heading", { name: "Your purchase is confirmed", exact: true }).waitFor();
       await customerPage.getByText("Order " + candidate.id + " · picked up", { exact: true }).waitFor();
       await verifyDeployment(config);
-      reportCheck("Passed one sandbox payment, one supplier order and confirmed customer pickup.");
     });
   });
 }
@@ -343,13 +354,21 @@ async function main() {
   const approval = JSON.parse(readFileSync(process.argv[2] || "qa/staging-purchase-approval.json", "utf8"));
   const config = pinnedConfig(approval);
   const accounts = readAccounts();
+  const customer = accounts.find(account => account.name === "Customer");
+  const manager = accounts.find(account => account.name === "Admin");
+  if (!config.canPurchase) {
+    await runPurchase(config, null, customer, manager);
+    reportCheck("Completed read-only staging preflight: verified deployment, roles, sandbox inventory, and the exact pickup quote.");
+    return;
+  }
   const { chromium } = require("playwright");
   const browser = await chromium.launch();
   try {
-    await runPurchase(config, browser, accounts.find(account => account.name === "Customer"), accounts.find(account => account.name === "Admin"));
+    await runPurchase(config, browser, customer, manager);
   } finally {
     await browser.close();
   }
+  reportCheck("Completed one sandbox payment, one supplier order and confirmed customer pickup.");
 }
 
 if (require.main === module) {

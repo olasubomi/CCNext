@@ -43,8 +43,10 @@ jobs:
         with:
           node-version: '24'
       - name: Install Playwright
+        if: (github.event_name == 'workflow_dispatch' && inputs.approve_sandbox_payment) || (github.event_name == 'push' && github.run_attempt == '2')
         run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1
       - name: Install Chromium
+        if: (github.event_name == 'workflow_dispatch' && inputs.approve_sandbox_payment) || (github.event_name == 'push' && github.run_attempt == '2')
         run: qa/node_modules/.bin/playwright install --with-deps chromium
       - name: Verify staging and run the controlled pickup smoke
         env:
