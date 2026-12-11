@@ -1,0 +1,34 @@
+name: Read stored staging pickup status
+
+on:
+  push:
+    branches: [qa/staging-pickup-observer]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-pickup-observer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Observe the original stored checkout and assigned supplier order
+        env:
+          NODE_DEBUG: ''
+          QA_GITHUB_METADATA_TOKEN: ${{ github.token }}
+          QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          QA_ADMIN_LOGIN: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: node qa/staging-pickup-observer.cjs
