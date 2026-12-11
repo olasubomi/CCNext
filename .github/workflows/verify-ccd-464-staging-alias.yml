@@ -1,0 +1,92 @@
+name: Verify CCD-464 staging build identity
+
+on:
+  push:
+    branches: [qa/ccd-464-alias-3481e42]
+    paths: ['.github/workflows/verify-ccd-464-staging-alias.yml']
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd-464-alias-3481e42'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Compare the public staging and exact deployment builds
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { setTimeout as wait } from 'node:timers/promises';
+
+          const expectedCommit = '3481e420ddc6e9a133abc6369dca3c42b9ad08b4';
+          const api = 'https://api.github.com/repos/olasubomi/CCNext/';
+          const staging = new URL('https://staging.chopchow.app/login');
+
+          async function read(url) {
+            return fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+          }
+
+          async function readGitHub(path) {
+            const response = await read(new URL(path, api));
+            assert.equal(response.status, 200, 'GitHub metadata request failed.');
+            return response.json();
+          }
+
+          async function readyDeployment() {
+            const deployments = await readGitHub('deployments?sha=' + expectedCommit);
+            const deployment = deployments.find(entry =>
+              entry.sha === expectedCommit && entry.environment === 'Preview – cc-next-dev'
+            );
+            if (!deployment) return null;
+            const [latest] = await readGitHub('deployments/' + deployment.id + '/statuses');
+            if (latest?.state !== 'success') return null;
+
+            const origin = new URL(latest.environment_url);
+            assert.ok(
+              origin.protocol === 'https:' && !origin.port && !origin.username && !origin.password &&
+              /^cc-next-(?:dev-)?[a-z0-9]+-olasubomis-projects-078efd3e\.vercel\.app$/.test(origin.hostname),
+              'The exact deployment has no recognized immutable cc-next-dev origin.'
+            );
+            return { id: deployment.id, login: new URL('/login', origin) };
+          }
+
+          async function buildId(url, label) {
+            const response = await read(url);
+            assert.equal(response.status, 200, label + ' must serve /login directly without sign-in or a redirect.');
+            const html = await response.text();
+            const nextData = html.match(/<script id="__NEXT_DATA__" type="application\/json">([^<]+)<\/script>/);
+            assert.ok(nextData, label + ' did not return Next.js page data.');
+            const { buildId, page } = JSON.parse(nextData[1]);
+            assert.ok(page === '/login' && typeof buildId === 'string' && /^[A-Za-z0-9_-]+$/.test(buildId),
+              label + ' did not return a valid login build ID.');
+            return buildId;
+          }
+
+          async function verify() {
+            let deployment;
+            for (let attempt = 0; attempt < 8 && !deployment; attempt++) {
+              if (attempt) await wait(5_000);
+              deployment = await readyDeployment();
+            }
+            assert.ok(deployment, 'GitHub has not reported a successful cc-next-dev deployment for the exact staging commit.');
+            const immutableBuild = await buildId(deployment.login, 'The immutable cc-next-dev deployment');
+            let stagingBuild;
+            for (let attempt = 0; attempt < 5 && stagingBuild !== immutableBuild; attempt++) {
+              if (attempt) await wait(5_000);
+              stagingBuild = await buildId(staging, 'The staging alias');
+            }
+            assert.equal(stagingBuild, immutableBuild, 'The staging alias returned a different build from the exact deployment.');
+            const branch = await readGitHub('branches/staging-main');
+            assert.equal(branch.commit.sha, expectedCommit, 'staging-main moved during verification.');
+            console.log('Staging alias, deployment ' + deployment.id + ', and commit ' + expectedCommit +
+              ' match Next.js build ' + stagingBuild + '.');
+          }
+
+          try {
+            await verify();
+          } catch (error) {
+            console.error(error.name === 'AssertionError' ? error.message : 'The public deployment verification could not finish.');
+            process.exitCode = 1;
+          }
+          NODE
