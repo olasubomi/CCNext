@@ -11,12 +11,14 @@ const path = "/order/supplier-orders";
 const statusLabel = {
   AWAITING_ACCEPTANCE: "Awaiting acceptance",
   ACCEPTED: "Accepted",
-  READY: "Ready for pickup"
+  READY: "Ready for pickup",
+  FULFILLED: "Picked up"
 };
 const nextAction = {
   AWAITING_ACCEPTANCE: { status: "ACCEPTED", label: "Accept order" },
   ACCEPTED: { status: "READY", label: "Mark ready for pickup" }
 };
+const confirmPickup = { status: "FULFILLED", label: "Confirm customer pickup" };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 function Orders() {
@@ -109,7 +111,9 @@ function Orders() {
     </p>}
     <div className={styles.orders}>
       {orders.map(order => {
-        const action = nextAction[order.status];
+        const action = order.status === "READY" && order.method === "PICKUP"
+          ? confirmPickup
+          : nextAction[order.status];
         return <article key={order.id} className={styles.card}>
           <div className={styles.cardHeading}><h2>{order.store_name}</h2><strong aria-live="polite">{statusLabel[order.status] || order.status}</strong></div>
           <p className={styles.meta}>Order {order.id} · {order.method === "DELIVERY" ? "Driver pickup" : "Customer pickup"}</p>
