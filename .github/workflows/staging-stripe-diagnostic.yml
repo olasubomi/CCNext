@@ -1,0 +1,42 @@
+name: Read-only staging Stripe checkout diagnostic
+
+on:
+  push:
+    branches: [qa/staging-stripe-diagnostic]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-stripe-diagnostic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Playwright
+        run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1
+      - name: Install Chromium
+        run: qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Classify the existing Stripe sandbox page without interacting
+        env:
+          DEBUG: ''
+          DEBUG_FILE: ''
+          NODE_DEBUG: ''
+          PWDEBUG: '0'
+          QA_GITHUB_METADATA_TOKEN: ${{ github.token }}
+          QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+        run: node qa/staging-stripe-diagnostic.cjs

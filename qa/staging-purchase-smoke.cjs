@@ -519,4 +519,8 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase };
+module.exports = {
+  pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
+  backendRef, read, verifyPreSubmitFailure, onAccountApi, stripeHost, RECOVERY_RUN, PRE_SUBMIT_ATTEMPTS,
+  PURCHASE, OFFER, TEST_PRICE,
+};

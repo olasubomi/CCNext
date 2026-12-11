@@ -1,0 +1,221 @@
+"use strict";
+
+const { setTimeout: delay } = require("node:timers/promises");
+const { API, readAccounts } = require("./staging-login.cjs");
+const {
+  backendRef, read, verifyPreSubmitFailure, onAccountApi, stripeHost, sandboxLocation, validateSample,
+  RECOVERY_RUN, PRE_SUBMIT_ATTEMPTS, PURCHASE, OFFER, TEST_PRICE,
+} = require("./staging-purchase-smoke.cjs");
+
+const STRIPE = "https://checkout.stripe.com";
+const PINNED_BACKEND = "a60f614ce1bfe258201833b555b6bd7d1abe27e1";
+const LATEST_PRE_CARD_ATTEMPT = {
+  run: "48719412693", head: "351f3701a95f54afa49620e5be334843f06b389e",
+  failure: "Stopped during Verifying the visible Stripe test mode and amount before entering the card. A request or browser check failed.",
+  requiresRecoveredCheckout: true,
+};
+
+let phase = "workflow-identity";
+function requireCheck(condition) {
+  if (!condition) throw new Error("diagnostic-guard");
+}
+function report(fields) {
+  const values = Object.entries(fields).map(([key, value]) => key + "=" + value).join(" ");
+  console.log("::notice file=qa/staging-stripe-diagnostic.cjs,title=Staging Stripe diagnostic::" + values);
+}
+
+function inspectDocument() {
+  function visible(element) {
+    const style = getComputedStyle(element);
+    return element.getClientRects().length > 0 && style.display !== "none" &&
+      style.visibility === "visible" && style.opacity !== "0";
+  }
+  function textOf(element) {
+    return (element.innerText || element.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  }
+  const body = document.body;
+  const shownText = body?.innerText || "";
+  const leaves = [...document.querySelectorAll("span,div,p,strong,button,[role=status],[role=heading]")]
+    .filter(node => node.childElementCount === 0 && visible(node)).map(textOf);
+  const bodyText = shownText.replace(/\s+/g, " ");
+  const payButtons = [...document.querySelectorAll("button,[role=button],input[type=submit]")]
+    .filter(visible).map(textOf).filter(text => /^pay(?:\s|$)/i.test(text));
+  const amount = "(?:USD\\s*)?(?:US\\s*)?\\$\\s*6\\.30(?:\\s*USD)?";
+  const totalNodes = [...document.querySelectorAll(".PaymentHeader-amount, [data-testid='total-amount'], [data-testid='checkout-total'], [data-testid='product-summary-total-amount']")].filter(visible);
+  const exactDollars = new RegExp("(^|[^0-9.])(?:" + amount + ")(?![0-9.,])", "i");
+  return {
+    exactBadge: leaves.some(text => /^(test mode|sandbox)$/i.test(text)),
+    semanticBadge: /\b(?:test mode|sandbox mode|test environment|test payment|test data|stripe sandbox|testing mode)\b/i.test(bodyText),
+    exactDollars: exactDollars.test(bodyText),
+    isoAmount: /\b(?:USD\s+6\.30|6\.30\s+USD)\b/i.test(bodyText),
+    alternateDecimal: /(?:US\s*)?\$\s*6,30(?![0-9.,])/i.test(bodyText),
+    payControl: payButtons.length,
+    payWithExactTotal: payButtons.some(text => exactDollars.test(text)),
+    namedExactTotal: totalNodes.some(node => exactDollars.test(textOf(node))) ||
+      new RegExp("\\btotal(?: due| to pay)?\\s+" + amount + "(?![0-9.,])", "i").test(bodyText),
+    visibleCardInput: [...document.querySelectorAll("input#cardNumber,input[name=cardnumber],input[autocomplete=cc-number],input[name='number']")].filter(visible).length,
+    captcha: /\b(?:captcha|verify you are human|verify that you are human|human verification)\b/i.test(bodyText) ||
+      [...document.querySelectorAll("iframe")].filter(visible).some(frame => /captcha|challenge/i.test(frame.getAttribute("title") || "")),
+    challenge: /\b(?:checking your browser|verify to continue|checking if the site connection is secure|additional verification required|security check)\b/i.test(bodyText),
+    expired: /\b(?:checkout session expired|this session has expired|payment link has expired|link expired|checkout has expired)\b/i.test(bodyText),
+    error: /\b(?:something went wrong|unable to load|an unexpected error|payment link is inactive|no longer active)\b/i.test(bodyText),
+    visibleAlert: [...document.querySelectorAll("[role=alert]")].filter(visible).length,
+  };
+}
+
+function isExistingPageInit(url, method) {
+  return method === "POST" && url.hostname === "api.stripe.com" &&
+    /^\/v1\/payment_pages\/[a-zA-Z0-9_-]+\/init\/?$/.test(url.pathname);
+}
+
+async function inspectExistingPage(browser, hostedUrl) {
+  const url = sandboxLocation(hostedUrl);
+  const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
+  let blockedExternal = 0;
+  let blockedProviderMutation = 0;
+  let blockedChallengeOrigin = 0;
+  let providerInit = 0;
+  try {
+    await context.routeWebSocket(/.*/, socket => socket.close());
+    await context.route("**/*", async route => {
+      const request = route.request();
+      let response;
+      try {
+        const target = new URL(request.url());
+        const method = request.method();
+        const mainNavigation = request.isNavigationRequest() &&
+          !["iframe", "frame"].includes(request.headers()["sec-fetch-dest"]);
+        if (!stripeHost(target) || (mainNavigation && target.origin !== STRIPE)) {
+          blockedExternal++;
+          if (/captcha|challenge/i.test(target.hostname)) blockedChallengeOrigin++;
+          return await route.abort();
+        }
+        if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+          if (mainNavigation || !isExistingPageInit(target, method)) {
+            blockedProviderMutation++;
+            return await route.abort();
+          }
+          providerInit++;
+        }
+        response = await route.fetch({ maxRedirects: 0, timeout: 18_000 });
+        const redirect = response.status() >= 300 && response.status() < 400 && response.headers().location;
+        if (redirect) {
+          const destination = new URL(redirect, target);
+          if (!stripeHost(destination) || (mainNavigation && destination.origin !== STRIPE) || method === "POST") {
+            blockedExternal++;
+            return await route.abort();
+          }
+        }
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => {});
+      } finally {
+        await response?.dispose().catch(() => {});
+      }
+    });
+
+    const page = await context.newPage();
+    let load = "unavailable";
+    try {
+      const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 25_000 });
+      load = response?.ok() ? "ok" : response ? "http-error" : "no-document";
+    } catch { load = "navigation-error"; }
+    await delay(8_000);
+    const officialMainOrigin = (() => {
+      try { return new URL(page.url()).origin === STRIPE; } catch { return false; }
+    })();
+    const visibleFrames = [];
+    let trustedFrames = 0;
+    let embeddedChallengeFrame = 0;
+    let trustedFrameInspectionErrors = 0;
+    for (const frame of page.frames()) {
+      let origin;
+      try { origin = new URL(frame.url()); } catch { continue; }
+      if (frame === page.mainFrame()) {
+        if (!officialMainOrigin) continue;
+      } else {
+        try {
+          if (!await (await frame.frameElement()).isVisible()) continue;
+        } catch { continue; }
+        if (/captcha|challenge/i.test(origin.hostname)) embeddedChallengeFrame++;
+        if (!stripeHost(origin)) continue;
+        trustedFrames++;
+      }
+      try { visibleFrames.push(await frame.evaluate(inspectDocument)); }
+      catch { trustedFrameInspectionErrors++; }
+    }
+    const any = key => visibleFrames.some(frame => frame[key] === true);
+    const total = key => visibleFrames.reduce((sum, frame) => sum + frame[key], 0);
+    report({
+      browser_load: load, stripe_origin: officialMainOrigin,
+      exact_test_badge: any("exactBadge"), semantic_test_badge: any("semanticBadge"),
+      major_exact_dollars: any("exactDollars"), major_iso_amount: any("isoAmount"),
+      major_alternate_decimal: any("alternateDecimal"), named_exact_total: any("namedExactTotal"),
+      visible_pay_controls: total("payControl"), pay_with_exact_total: any("payWithExactTotal"),
+      visible_card_inputs: total("visibleCardInput"), trusted_visible_frames: trustedFrames,
+      trusted_frame_inspection_errors: trustedFrameInspectionErrors,
+      captcha_signal: any("captcha"), challenge_signal: any("challenge"), embedded_challenge_frames: embeddedChallengeFrame,
+      expired_signal: any("expired"), error_signal: any("error"), visible_alerts: total("visibleAlert"),
+      blocked_external_requests: blockedExternal, blocked_challenge_requests: blockedChallengeOrigin,
+      blocked_provider_posts: blockedProviderMutation, approved_provider_init_posts: providerInit,
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  const metadataToken = process.env.QA_GITHUB_METADATA_TOKEN;
+  delete process.env.QA_GITHUB_METADATA_TOKEN;
+  const customer = readAccounts().find(account => account.name === "Customer");
+  requireCheck(process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_REPOSITORY === "olasubomi/CCNext" &&
+    process.env.GITHUB_REF === "refs/heads/qa/staging-stripe-diagnostic" && metadataToken);
+  phase = "backend-pin";
+  requireCheck(await backendRef(metadataToken) === PINNED_BACKEND);
+  phase = "prior-pre-card-failures";
+  await Promise.all([...PRE_SUBMIT_ATTEMPTS, LATEST_PRE_CARD_ATTEMPT].map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
+  phase = "staging-sandbox-configuration";
+  validateSample(await read(API + "/api/order/checkout/sample", { dependency: "Staging sandbox sample" }));
+  phase = "verified-customer";
+  await onAccountApi(null, customer, async token => {
+    phase = "exact-pickup-quote";
+    const quote = await read(API + "/api/order/checkout/quote", { method: "POST", body: PURCHASE });
+    requireCheck(quote.total_cents === TEST_PRICE && quote.currency === "USD" && quote.fulfillment?.method === "PICKUP" &&
+      quote.suppliers?.length === 1 && quote.suppliers[0].store === OFFER.store &&
+      quote.suppliers[0].line_items?.length === 1 && quote.suppliers[0].line_items[0].item === OFFER.item &&
+      quote.suppliers[0].line_items[0].quantity === 1 && /^[a-f0-9]{64}$/.test(quote.quote_hash || ""));
+    phase = "original-pending-checkout";
+    // The earlier exact job proofs establish that this checkout key already exists.
+    const saved = await read(API + "/api/order/createOrder", {
+      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN, body: { ...PURCHASE, quote_hash: quote.quote_hash },
+    });
+    const pending = saved.status === "PAYMENT_PENDING" && saved.payment_configured === true &&
+      /^[a-f0-9]{24}$/.test(saved.id || "") && saved.currency === "USD" && saved.total_cents === TEST_PRICE &&
+      saved.fulfillment?.method === "PICKUP" && saved.fulfillment.region === PURCHASE.region &&
+      saved.suppliers?.length === 1 && saved.suppliers[0].store === OFFER.store &&
+      saved.suppliers[0].line_items?.length === 1 && saved.suppliers[0].line_items[0].item === OFFER.item &&
+      saved.suppliers[0].line_items[0].quantity === 1;
+    report({ existing_checkout_pending: pending });
+    requireCheck(pending);
+    phase = "original-open-sandbox-session";
+    requireCheck(await backendRef(metadataToken) === PINNED_BACKEND);
+    // This endpoint retrieves the provider's existing session for a pending checkout.
+    const payment = await read(API + "/api/order/checkout/" + saved.id + "/payment", { method: "POST", token });
+    requireCheck(typeof payment?.url === "string");
+    sandboxLocation(payment.url);
+    phase = "browser-only-diagnostic";
+    const { chromium } = require("playwright");
+    const browser = await chromium.launch();
+    try { await inspectExistingPage(browser, payment.url); }
+    finally { await browser.close(); }
+  });
+  report({ diagnostic_completed: true });
+}
+
+if (require.main === module) {
+  main().catch(() => {
+    console.error("::error file=qa/staging-stripe-diagnostic.cjs,title=Staging Stripe diagnostic::blocked_phase=" + phase);
+    process.exitCode = 1;
+  });
+}
+module.exports = { isExistingPageInit, inspectDocument, inspectExistingPage };
