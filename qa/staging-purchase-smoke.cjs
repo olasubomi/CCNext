@@ -83,7 +83,7 @@ const stripeHosts = new Set([
   "b.stripecdn.com", "q.stripe.com", "r.stripe.com", "images.stripeassets.com", "images.stripe.com",
   "paymentrequired.stripe.com", "merchant-ui-api.stripe.com",
 ]);
-const hcaptchaHosts = new Set(["js.hcaptcha.com", "newassets.hcaptcha.com", "assets.hcaptcha.com", "api.hcaptcha.com"]);
+const hcaptchaHosts = new Set(["hcaptcha.com", "js.hcaptcha.com", "newassets.hcaptcha.com", "assets.hcaptcha.com", "api.hcaptcha.com"]);
 
 class SmokeError extends Error {}
 let phase = "Workflow identity";
