@@ -86,9 +86,9 @@ function Login(props) {
   useEffect(() => {
     const user = JSON.parse(localStorage.getItem("user"));
     if (props.auth.isAuthenticated && user) {
-      const checkoutReturn = router.query.returnTo;
-      if (typeof checkoutReturn === "string" && /^\/checkout(?:\?|$)/.test(checkoutReturn)) {
-        router.push(checkoutReturn);
+      const returnTo = router.query.returnTo;
+      if (typeof returnTo === "string" && (/^\/checkout(?:\?|$)/.test(returnTo) || returnTo === "/dashboard/orders/orders")) {
+        router.push(returnTo);
       } else {
         router.push(props.auth.authUser.super_app_admin ? "/admin" : "/dashboard");
       }

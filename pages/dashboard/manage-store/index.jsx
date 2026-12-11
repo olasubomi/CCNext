@@ -131,7 +131,10 @@ export default function ManageStores() {
       <div className={center}>
         <div>
           <h2>Manage Stores</h2>
-          <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
+          <nav className={styles.storeActions} aria-label="Store operations">
+            <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
+            <Link className={styles.inventoryLink} href="/dashboard/orders/orders">Supplier orders</Link>
+          </nav>
         </div>
         <StoreList key={userId || "current-session"} userId={userId} />
       </div>

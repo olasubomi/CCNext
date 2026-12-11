@@ -1,0 +1,22 @@
+.page { min-height: 75vh; padding: clamp(9em, 14vw, 11em) 1em 4em; color: #011828; background: white; font: 16px/1.45 Inter, sans-serif; }
+.content { max-width: 64rem; margin: auto; }
+.content a { color: #176e4f; text-decoration: underline; }
+.heading, .cardHeading, .total, .card li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.heading { flex-wrap: wrap; margin: 1.25rem 0; }
+.heading h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); }
+.orders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.25rem; margin: 1.25rem 0; }
+.card { display: flex; flex-direction: column; gap: .75rem; padding: 1.5rem; background: #f3f5f7; border-radius: .75rem; overflow-wrap: anywhere; }
+.cardHeading { flex-wrap: wrap; gap: .3rem .8rem; }
+.cardHeading h2 { font-size: 1.375rem; margin: 0; }
+.cardHeading strong { font-size: .9rem; }
+.meta, .total { margin: 0; }
+.meta { color: #43545d; font-size: .9rem; }
+.card ul { padding: 0; margin: 0; list-style: none; }
+.card li { padding: .2rem 0; }
+.total { padding-top: .6rem; border-top: 1px solid #c8d2d5; }
+.primary, .secondary { width: fit-content; max-width: 100%; min-height: 44px; padding: .55rem 1rem; border: 1px solid #263239; border-radius: .5rem; font: inherit; cursor: pointer; }
+.primary { background: #282828; color: white; margin-top: auto; }
+.secondary { background: white; color: #011828; }
+.content button:focus-visible, .content a:focus-visible { outline: 3px solid #176e4f; outline-offset: 3px; }
+.content button:disabled { opacity: .55; cursor: default; }
+.error { color: #852b24; }

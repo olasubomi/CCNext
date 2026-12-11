@@ -642,6 +642,11 @@ cursor: pointer;
   color: #fff;
   border-radius: 5px;
 }
+.storeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
 .inventoryLink {
   display: inline-flex;
   align-items: center;
