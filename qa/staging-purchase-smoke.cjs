@@ -83,6 +83,7 @@ const stripeHosts = new Set([
   "b.stripecdn.com", "q.stripe.com", "r.stripe.com", "images.stripeassets.com", "images.stripe.com",
   "paymentrequired.stripe.com", "merchant-ui-api.stripe.com",
 ]);
+const hcaptchaHosts = new Set(["js.hcaptcha.com", "newassets.hcaptcha.com", "assets.hcaptcha.com", "api.hcaptcha.com"]);
 
 class SmokeError extends Error {}
 let phase = "Workflow identity";
@@ -284,11 +285,62 @@ function allowStripeRoute(url, frameClass) {
   return stripeHost(url) && (["not_navigation", "child_frame", "child_header_only"].includes(frameClass) || url.origin === STRIPE);
 }
 
-async function verifyVisibleStripeFixture(page, checkpoint) {
+function hcaptchaHost(url) {
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && hcaptchaHosts.has(url.hostname);
+}
+
+function belongsToStripePage(frame, page, allowInitialBlank = false) {
+  const main = page.mainFrame();
+  try {
+    sandboxLocation(main.url());
+    for (let current = frame; current; current = current.parentFrame()) {
+      if (current === main) return true;
+      if (allowInitialBlank && current === frame && current.url() === "about:blank") continue;
+      const url = new URL(current.url());
+      if (!stripeHost(url) && !hcaptchaHost(url)) return false;
+    }
+  } catch { /* Unknown frame ownership cannot authorize a verification dependency. */ }
+  return false;
+}
+
+function allowHcaptchaRead(url, request, page) {
+  if (!hcaptchaHost(url) || !["GET", "HEAD"].includes(request.method())) return false;
+  try {
+    if (/\/(?:siteverify|checkcaptcha|verify|solve|submit)(?:\/|$)/i.test(decodeURIComponent(url.pathname))) return false;
+    const frame = request.frame();
+    if (frame === page.mainFrame() && request.isNavigationRequest()) return false;
+    return belongsToStripePage(frame, page, request.isNavigationRequest());
+  } catch { return false; }
+}
+
+async function visibleVerification(page) {
+  const challengeText = /\b(?:captcha|verify (?:that )?you are human|verify to continue|checking your browser|security verification required|select all images)\b/i;
+  for (const frame of page.frames()) {
+    if (!belongsToStripePage(frame, page)) continue;
+    if (frame !== page.mainFrame() && !await (await frame.frameElement()).isVisible()) continue;
+    if (await frame.getByText(challengeText).filter({ visible: true }).first().isVisible()) return true;
+    const activeEmbed = await frame.locator("iframe[title*='captcha' i], iframe[title*='challenge' i], iframe[src*='hcaptcha.com']")
+      .evaluateAll(embeds => embeds.some(embed => {
+        const title = (embed.getAttribute("title") || "") + " " + (embed.getAttribute("aria-label") || "");
+        const source = embed.getAttribute("src") || "";
+        if (!/challenge|verification|captcha checkbox/i.test(title) && !/[#&]frame=challenge(?:&|$)/i.test(source)) return false;
+        const rect = embed.getBoundingClientRect();
+        if (rect.width < 16 || rect.height < 16 || rect.bottom <= 0 || rect.right <= 0 ||
+          rect.top >= window.innerHeight || rect.left >= window.innerWidth) return false;
+        for (let element = embed; element; element = element.parentElement) {
+          const style = getComputedStyle(element);
+          if (style.display === "none" || style.visibility !== "visible" || style.opacity === "0" || element.getAttribute("aria-hidden") === "true") return false;
+        }
+        return true;
+      }));
+    if (activeEmbed) return true;
+  }
+  return false;
+}
+
+async function verifyVisibleStripeFixture(page, checkpoint, assertNoChallenge) {
   sandboxLocation(page.url(), checkpoint);
-  const challenge = page.getByText(/\b(?:captcha|verify (?:that )?you are human|verify to continue|checking your browser)\b/i)
-    .or(page.locator("iframe[title*='captcha' i], iframe[title*='challenge' i]")).filter({ visible: true }).first();
-  requireCheck(!await challenge.isVisible(), "A provider verification challenge requires manual review.");
+  await assertNoChallenge();
   const paymentButton = page.getByRole("button", { name: payWithAmount });
   const totalByLabel = page.getByText(labelledTotal);
   const totalRow = page.getByText(/^Total(?: due| to pay)?$/i).locator("..").getByText(visibleAmount);
@@ -296,8 +348,8 @@ async function verifyVisibleStripeFixture(page, checkpoint) {
     .filter({ hasText: visibleAmount });
   const amount = paymentButton.or(totalByLabel).or(totalRow).or(namedTotal).filter({ visible: true }).first();
   await amount.waitFor({ state: "visible" });
-  requireCheck(new URL(page.url()).origin === STRIPE && await amount.isVisible() && !await challenge.isVisible(),
-    "Stripe origin, expected amount or challenge status changed during the fixture check.");
+  await assertNoChallenge();
+  requireCheck(new URL(page.url()).origin === STRIPE && await amount.isVisible(), "Stripe origin or expected amount changed during the fixture check.");
   sandboxLocation(page.url());
   reportCheck("Verified the official Stripe origin and visible USD $6.30 at " + checkpoint + ".");
 }
@@ -371,10 +423,16 @@ async function runStripe(browser, payment, receiptId) {
   let returned = false;
   let submitting = false;
   let clicked = false;
+  let challengeSeen = false;
+  let dependencyReads = 0;
+  let dependencyBlocked = 0;
   const providerPosts = new Set();
   const providerResponses = new Set();
+  const dependencyResponses = new Set();
+  const dependencySummary = () => "dependency_reads=" + dependencyReads + " dependency_blocked=" + dependencyBlocked +
+    " dependency_response=" + ([...dependencyResponses].join(",") || "none") + " visible_challenge=" + challengeSeen;
   const submissionSummary = () => "click_completed=" + clicked + " provider_post=" + ([...providerPosts].join(",") || "none") +
-    " provider_response=" + ([...providerResponses].join(",") || "none");
+    " provider_response=" + ([...providerResponses].join(",") || "none") + " " + dependencySummary();
   const stageReceipt = destination => destination.origin === FRONTEND &&
     destination.pathname === "/checkout" && destination.searchParams.get("purchase") === receiptId;
   const pauseReceipt = route => {
@@ -384,15 +442,26 @@ async function runStripe(browser, payment, receiptId) {
   try {
     await context.routeWebSocket(/.*/, socket => socket.close());
     const page = await context.newPage();
+    const assertNoChallenge = async () => {
+      if (!(await visibleVerification(page))) return;
+      challengeSeen = true;
+      throw new SmokeError("A visible provider verification challenge requires manual review. " + dependencySummary());
+    };
     await context.route("**/*", async route => {
       const request = route.request();
       let response;
       let providerPost;
+      let dependencyRead = false;
       try {
         const requestedUrl = new URL(request.url());
         const frameClass = navigationFrameClass(request, page);
         if (stageReceipt(requestedUrl) && request.isNavigationRequest()) return await pauseReceipt(route);
-        if (!allowStripeRoute(requestedUrl, frameClass)) return await route.abort();
+        dependencyRead = allowHcaptchaRead(requestedUrl, request, page);
+        if (!allowStripeRoute(requestedUrl, frameClass) && !dependencyRead) {
+          if (hcaptchaHosts.has(requestedUrl.hostname)) dependencyBlocked = Math.min(dependencyBlocked + 1, 32);
+          return await route.abort();
+        }
+        if (dependencyRead) dependencyReads = Math.min(dependencyReads + 1, 32);
         const nonRead = !["GET", "HEAD", "OPTIONS"].includes(request.method());
         if (!submitting && nonRead && /\/(?:confirm|capture|submit|complete)(?:\/|$)/i.test(requestedUrl.pathname)) {
           return await route.abort();
@@ -401,15 +470,21 @@ async function runStripe(browser, payment, receiptId) {
         if (providerPost) providerPosts.add(providerPost);
         response = await route.fetch({ maxRedirects: 0, timeout: TIMEOUT });
         if (providerPost) providerResponses.add(Math.floor(response.status() / 100) + "xx");
+        if (dependencyRead) dependencyResponses.add(Math.floor(response.status() / 100) + "xx");
         const redirect = response.status() >= 300 && response.status() < 400 && response.headers().location;
         if (redirect) {
           const destination = new URL(redirect, requestedUrl);
-          if (stageReceipt(destination) && request.isNavigationRequest()) return await pauseReceipt(route);
-          if (!allowStripeRoute(destination, frameClass)) return await route.abort();
+          if (!dependencyRead && stageReceipt(destination) && request.isNavigationRequest()) return await pauseReceipt(route);
+          const permitted = allowHcaptchaRead(destination, request, page) || (!dependencyRead && allowStripeRoute(destination, frameClass));
+          if (!permitted) {
+            if (dependencyRead || hcaptchaHosts.has(destination.hostname)) dependencyBlocked = Math.min(dependencyBlocked + 1, 32);
+            return await route.abort();
+          }
         }
         await route.fulfill({ response });
       } catch {
         if (providerPost && !response) providerResponses.add("transport_error");
+        if (dependencyRead && !response) dependencyResponses.add("transport_error");
         await route.abort().catch(() => {});
       } finally {
         await response?.dispose().catch(() => {});
@@ -422,7 +497,7 @@ async function runStripe(browser, payment, receiptId) {
     sandboxLocation(page.url(), "after navigation");
     requireCheck(result?.ok(), "Stripe sandbox page did not load.");
     phase = "Verifying official Stripe page and visible amount before entering the card";
-    await verifyVisibleStripeFixture(page, "before card entry");
+    await verifyVisibleStripeFixture(page, "before card entry", assertNoChallenge);
     phase = "Entering the Stripe sandbox card before payment submission";
     const maybeCard = await findStripeField(page, stripeCardNumber, false);
     if (!maybeCard) {
@@ -448,17 +523,20 @@ async function runStripe(browser, payment, receiptId) {
     phase = "Verifying native Stripe field validity before payment submission";
     await verifyStripeInputValidity([number, expiry, securityCode, emailField, name, country, postcode].filter(Boolean), submit);
     phase = "Verifying Stripe origin and visible amount immediately before payment submission";
-    await verifyVisibleStripeFixture(page, "before submission");
+    await verifyVisibleStripeFixture(page, "before submission", assertNoChallenge);
     phase = "Stripe sandbox payment submission attempted";
     submitting = true;
     await submit.click();
     clicked = true;
     reportCheck("The Stripe sandbox submit control was clicked.");
     const until = Date.now() + 60_000;
-    while (!returned && Date.now() < until) await delay(750);
+    while (!returned && Date.now() < until) {
+      await assertNoChallenge();
+      await delay(750);
+    }
     requireCheck(returned, "Stripe did not confirm the expected return route. " + submissionSummary());
   } finally {
-    if (submitting) reportCheck("Stripe submission transport " + submissionSummary());
+    reportCheck(submitting ? "Stripe submission transport " + submissionSummary() : "Verification dependency " + dependencySummary());
     await context.close();
   }
 }
@@ -665,4 +743,5 @@ module.exports = {
   pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
   verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
   isPristineUnpaidProvider, typeStripeField, verifyStripeInputValidity, stripePaymentPost,
+  allowHcaptchaRead, visibleVerification,
 };
