@@ -22,8 +22,8 @@ const STRIPE = "https://checkout.stripe.com";
 const amountPattern = "(?:USD\\s*)?(?:US\\s*)?\\$\\s*" + (TEST_PRICE / 100).toFixed(2).replace(".", "\\.") + "(?:\\s*USD)?";
 const visibleAmount = new RegExp("^\\s*" + amountPattern + "\\s*$", "i");
 const payWithAmount = new RegExp("^Pay\\s+" + amountPattern + "$", "i");
-const payControl = new RegExp("^Pay(?:\\s+" + amountPattern + ")?$", "i");
 const labelledTotal = new RegExp("^Total(?: due| to pay)?\\s+" + amountPattern + "$", "i");
+const stripeCardNumber = "input#cardNumber, input[name=cardnumber], input[autocomplete=cc-number]";
 const ID = /^[a-f0-9]{24}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const RECOVERY_RUN = "48717358416";
@@ -48,6 +48,12 @@ const PRE_SUBMIT_ATTEMPTS = [
     run: "48719412693",
     head: "351f3701a95f54afa49620e5be334843f06b389e",
     failure: "Stopped during Verifying the visible Stripe test mode and amount before entering the card. A request or browser check failed.",
+    requiresRecoveredCheckout: true,
+  },
+  {
+    run: "48842808580",
+    head: "87fc0b56c677ac61050d98ba6fb5fbdb0794ab89",
+    failure: "Stopped during Selecting a single Stripe Pay control before payment submission. A request or browser check failed.",
     requiresRecoveredCheckout: true,
   },
 ];
@@ -273,16 +279,16 @@ async function verifyVisibleStripeFixture(page, checkpoint) {
 }
 
 async function uniquePayControl(page) {
-  const visible = page.getByRole("button", { name: payControl }).filter({ visible: true });
-  await visible.first().waitFor({ state: "visible" });
-  const priced = visible.and(page.getByRole("button", { name: payWithAmount }));
-  if (await priced.count() === 1) return priced;
-  const marked = visible.and(page.locator("button.SubmitButton, button[data-testid='hosted-payment-submit-button'], button[data-testid='checkout-payment-submit-button']"));
-  if (await marked.count() === 1) return marked;
-  const native = visible.and(page.locator("button[type='submit']"));
-  if (await native.count() === 1) return native;
-  requireCheck(await visible.count() === 1, "A single unambiguous Stripe Pay control was unavailable.");
-  return visible;
+  const marked = page.locator("button[data-testid='hosted-payment-submit-button'], button[data-testid='checkout-payment-submit-button'], form button.SubmitButton[type='submit']")
+    .filter({ visible: true });
+  const cardForm = page.locator("form").filter({ has: page.locator(stripeCardNumber) });
+  const native = cardForm.locator("button[type='submit'], input[type='submit']").filter({ visible: true });
+  await marked.or(native).first().waitFor({ state: "visible", timeout: 12_000 }).catch(() => {
+    throw new SmokeError("The Stripe card form did not expose a supported Pay control.");
+  });
+  const paymentControl = await marked.count() > 0 ? marked : native;
+  requireCheck(await paymentControl.count() === 1, "A single unambiguous Stripe Pay control was unavailable.");
+  return paymentControl;
 }
 
 async function findStripeField(page, selector, required) {
@@ -353,15 +359,14 @@ async function runStripe(browser, payment, receiptId) {
     phase = "Verifying official Stripe page and visible amount before entering the card";
     await verifyVisibleStripeFixture(page, "before card entry");
     phase = "Entering the Stripe sandbox card before payment submission";
-    const numberSelector = "input#cardNumber, input[name=cardnumber], input[autocomplete=cc-number]";
-    const maybeCard = await findStripeField(page, numberSelector, false);
+    const maybeCard = await findStripeField(page, stripeCardNumber, false);
     if (!maybeCard) {
       const option = page.getByRole("button", { name: /^Card$/i, exact: true }).first();
       if (await option.isVisible()) await option.click();
     }
     const emailField = await findStripeField(page, "input#email, input[type=email]", false);
     if (emailField) await emailField.fill("chopchow-staging@example.com");
-    const number = maybeCard || await findStripeField(page, numberSelector, true);
+    const number = maybeCard || await findStripeField(page, stripeCardNumber, true);
     await number.fill("4242424242424242");
     const expiry = await findStripeField(page, "input#cardExpiry, input[name=exp-date], input[autocomplete=cc-exp]", true);
     await expiry.fill("1234");
