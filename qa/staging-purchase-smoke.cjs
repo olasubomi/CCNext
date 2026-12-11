@@ -495,7 +495,8 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
       phase = config.resumeRunId ? "Find the existing staging checkout by its original retry key" : "Save a single staging checkout";
       await verifyDeployment(config, metadataToken);
       const saved = await read(API + "/api/order/createOrder", {
-        method: "POST", token: customerToken, retryKey: config.retryKey, body: { ...PURCHASE, quote_hash: quote.quote_hash },
+        method: "POST", token: customerToken, retryKey: config.retryKey,
+        body: { ...PURCHASE, quote_hash: quote.quote_hash, ...(config.resumeRunId ? { resume_only: true } : {}) },
       });
       requireCheck(ID.test(saved.id || "") && saved.payment_configured === true &&
         saved.total_cents === TEST_PRICE && saved.suppliers?.length === 1 && saved.suppliers[0].store === OFFER.store,
