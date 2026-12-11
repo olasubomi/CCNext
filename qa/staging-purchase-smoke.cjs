@@ -16,6 +16,9 @@ const TIMEOUT = 35_000;
 const TEST_PRICE = 630;
 const ID = /^[a-f0-9]{24}$/;
 const SHA = /^[a-f0-9]{40}$/;
+const RECOVERY_RUN = "48717358416";
+const RECOVERY_HEAD = "5f4f321f51fffeb7701d6b51bb266f89c4feeebb";
+const RECOVERY_FAILURE = "Stopped during Stripe sandbox checkout. Stripe did not return a sandbox Checkout URL.";
 const fixtureId = suffix => "cc48100000000000000000" + suffix;
 const FIXTURES = [
   { item: fixtureId("01"), store: fixtureId("11"), name: "Test rice", storeName: "Test Pantry" },
@@ -49,13 +52,27 @@ function pinnedConfig(input, env = process.env) {
     env.GITHUB_REF === RUN_BRANCH && /^[0-9]+$/.test(env.GITHUB_RUN_ID || ""), "Unexpected GitHub Actions origin.");
   requireCheck(input && SHA.test(input.backendSha || "") && SHA.test(input.frontendSha || "") &&
     /^[a-zA-Z0-9_-]{6,128}$/.test(input.frontendBuildId || ""), "Expected exact staging revisions and Next build ID.");
+  requireCheck(input.resumeRunId === undefined || input.resumeRunId === RECOVERY_RUN, "Unexpected sandbox recovery run.");
   return {
     backendSha: input.backendSha, frontendSha: input.frontendSha, frontendBuildId: input.frontendBuildId,
-    retryKey: "staging-pickup-" + env.GITHUB_RUN_ID,
+    resumeRunId: input.resumeRunId, retryKey: "staging-pickup-" + (input.resumeRunId || env.GITHUB_RUN_ID),
     canPurchase: env.GITHUB_EVENT_NAME === "workflow_dispatch"
       ? env.QA_APPROVE_SANDBOX_PAYMENT === "true"
       : env.GITHUB_EVENT_NAME === "push" && env.GITHUB_RUN_ATTEMPT === "2" && input.approveSecondAttempt === true,
   };
+}
+
+async function verifyPreSubmitFailure(run) {
+  const repoApi = "https://api.github.com/repos/" + REPO;
+  const response = await read(repoApi + "/actions/runs/" + run + "/attempts/2/jobs");
+  const jobs = response.jobs?.filter(job => job.name === "pickup" && job.workflow_name === "Staging pickup sandbox smoke" &&
+    job.conclusion === "failure" && job.head_sha === RECOVERY_HEAD && job.run_attempt === 2);
+  requireCheck(jobs?.length === 1 && Number.isSafeInteger(jobs[0].id), "The original sandbox run could not be verified.");
+  const annotations = await read(repoApi + "/check-runs/" + jobs[0].id + "/annotations");
+  requireCheck(Array.isArray(annotations) && annotations.some(entry => entry.path === "qa/staging-purchase-smoke.cjs" &&
+    entry.annotation_level === "failure" && entry.message === RECOVERY_FAILURE),
+  "The original sandbox failure before payment submission could not be verified.");
+  reportCheck("Verified the original sandbox attempt stopped before submitting payment.");
 }
 
 async function read(url, { method = "GET", token, body, retryKey, format = "json" } = {}) {
@@ -117,10 +134,28 @@ async function queueFor(token) {
   requireCheck(result.assigned === true && Array.isArray(result.orders), "QA Admin lacks a fulfillment assignment.");
   return result.orders;
 }
-function sandboxLocation(value) {
-  const url = new URL(value);
-  requireCheck(url.origin === "https://checkout.stripe.com" && !url.username && !url.password &&
-    /^\/(?:c\/)?pay\/cs_test_[A-Za-z0-9]+\/?$/.test(url.pathname), "Stripe did not return a sandbox Checkout URL.");
+function sandboxLocation(value, checkpoint) {
+  const rejected = reason => { throw new SmokeError("Stripe URL rejected (" + reason + ")."); };
+  if (typeof value !== "string" || value.length === 0 || value.length > 8192) rejected("missing-or-invalid-url");
+  let url;
+  try { url = new URL(value); }
+  catch { rejected("unparseable-url"); }
+  if (url.origin !== "https://checkout.stripe.com") rejected("unexpected-origin");
+  if (url.username || url.password) rejected("embedded-credentials");
+  let location;
+  try { location = decodeURIComponent(url.pathname + url.search + url.hash); }
+  catch { rejected("invalid-encoding"); }
+  if (/(?:^|[^a-z])(?:cs|pk|sk|pi|seti)_live_/i.test(location) ||
+    /[?&#](?:livemode=(?:true|1)|(?:mode|environment)=live)(?:[&#]|$)/i.test(location)) rejected("live-mode-marker");
+  const path = url.pathname.match(/^\/(c\/)?pay\/([^/]+)\/?$/);
+  if (!path) rejected("unsupported-checkout-path");
+  const checkoutToken = decodeURIComponent(path[2]);
+  if (!/^[A-Za-z0-9._~+=-]{1,1024}$/.test(checkoutToken)) rejected("unsupported-token-shape");
+  if (checkpoint) {
+    const pathShape = path[1] ? "c-pay" : "pay";
+    const tokenShape = /^cs_test_/i.test(checkoutToken) ? "test-id" : "opaque";
+    reportCheck("Stripe URL validated at " + checkpoint + " (" + pathShape + "/" + tokenShape + ").");
+  }
   return url;
 }
 function stripeHost(url) {
@@ -141,7 +176,8 @@ async function findStripeField(page, selector, required) {
 }
 
 async function runStripe(browser, hostedUrl, receiptId) {
-  const url = sandboxLocation(hostedUrl);
+  phase = "Stripe URL validation before opening the browser";
+  const url = sandboxLocation(hostedUrl, "initial response");
   requireCheck(ID.test(receiptId), "Invalid staging checkout reference.");
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
   let returned = false;
@@ -176,9 +212,14 @@ async function runStripe(browser, hostedUrl, receiptId) {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(TIMEOUT);
+    phase = "Opening Stripe before payment submission";
     const result = await page.goto(url.href, { waitUntil: "domcontentloaded" });
-    requireCheck(result?.ok() && sandboxLocation(page.url()), "Stripe sandbox page did not load.");
-    await page.getByText(/^(test mode|sandbox)$/i).filter({ visible: true }).first().waitFor();
+    phase = "Stripe URL validation after navigation and before payment submission";
+    sandboxLocation(page.url(), "after navigation");
+    requireCheck(result?.ok(), "Stripe sandbox page did not load.");
+    phase = "Finding the Stripe test-mode badge and card inputs before payment submission";
+    const testModeBadge = page.getByText(/^(test mode|sandbox)$/i).filter({ visible: true }).first();
+    await testModeBadge.waitFor();
     const numberSelector = "input#cardNumber, input[name=cardnumber], input[autocomplete=cc-number]";
     const maybeCard = await findStripeField(page, numberSelector, false);
     if (!maybeCard) {
@@ -199,9 +240,13 @@ async function runStripe(browser, hostedUrl, receiptId) {
     if (country) await country.selectOption("US");
     const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
     if (postcode) await postcode.fill("27701");
-    sandboxLocation(page.url());
+    phase = "Stripe URL and test-mode badge immediately before payment submission";
+    sandboxLocation(page.url(), "before submission");
+    await testModeBadge.waitFor();
     const submit = page.getByRole("button", { name: /^Pay(?:\s+(?:US)?\$[\d.,]+)?$/i }).filter({ visible: true });
+    phase = "Stripe sandbox payment submission attempted";
     await submit.click();
+    reportCheck("The Stripe sandbox submit control was clicked.");
     const until = Date.now() + 60_000;
     while (!returned && Date.now() < until) await delay(750);
     requireCheck(returned, "Stripe did not confirm the sandbox payment with the expected return route.");
@@ -283,6 +328,10 @@ async function runPurchase(config, browser, customer, manager) {
   const withAccount = config.canPurchase ? onAccount : onAccountApi;
   phase = "Staging deployment and sandbox fixture";
   await verifyDeployment(config);
+  if (config.resumeRunId) {
+    phase = "Verifying the prior sandbox run failed before submitting payment";
+    await verifyPreSubmitFailure(config.resumeRunId);
+  }
   phase = "Admin purchasing assignment and supplier queue";
   await withAccount(browser, manager, async (managerToken, managerPage) => {
     const assignments = await read(API + MANAGED, { token: managerToken });
@@ -308,18 +357,34 @@ async function runPurchase(config, browser, customer, manager) {
       if (!config.canPurchase) return;
       reportCheck("Passed staging preflight with verified roles and the exact pickup quote.");
 
-      phase = "Save a single staging checkout";
+      phase = config.resumeRunId ? "Find the existing staging checkout by its original retry key" : "Save a single staging checkout";
       await verifyDeployment(config);
       const saved = await read(API + "/api/order/createOrder", {
         method: "POST", token: customerToken, retryKey: config.retryKey, body: { ...PURCHASE, quote_hash: quote.quote_hash },
       });
-      requireCheck(ID.test(saved.id || "") && saved.status === "DRAFT" && saved.payment_configured === true &&
+      requireCheck(ID.test(saved.id || "") && saved.payment_configured === true &&
         saved.total_cents === TEST_PRICE && saved.suppliers?.length === 1 && saved.suppliers[0].store === OFFER.store,
-      "Checkout was invalid or this run already has a payment attempt.");
+      "Checkout did not match the exact staging fixture.");
+      if (config.resumeRunId) {
+        requireCheck(saved.currency === "USD" && saved.fulfillment?.method === "PICKUP" &&
+          saved.fulfillment.region === DOC_DB_REGION && saved.suppliers[0].line_items?.length === 1 &&
+          saved.suppliers[0].line_items[0].item === OFFER.item && saved.suppliers[0].line_items[0].quantity === 1,
+        "The prior checkout did not match the exact pickup item, supplier and quantity.");
+        requireCheck(saved.status !== "PAYMENT_VERIFIED", "This checkout is already paid. No second submission was attempted.");
+        requireCheck(saved.status === "PAYMENT_PENDING", "The original payment is no longer pending. No submission was attempted.");
+        reportCheck("Recovered the original pending test checkout with its exact pickup fixture.");
+      } else {
+        requireCheck(saved.status === "DRAFT", "This run already has a payment attempt.");
+      }
 
-      phase = "Stripe sandbox checkout";
+      phase = config.resumeRunId ? "Retrieve the original Stripe sandbox session before submission" : "Prepare Stripe sandbox checkout";
       const started = Date.now();
       const payment = await read(API + CHECKOUT + saved.id + "/payment", { method: "POST", token: customerToken });
+      if (config.resumeRunId && !payment?.url) {
+        const receipt = await read(API + CHECKOUT + saved.id, { token: customerToken });
+        requireCheck(receipt.status !== "PAYMENT_VERIFIED", "The existing provider session is already paid. No second submission was attempted.");
+        requireCheck(false, "The provider did not return an open existing sandbox session. No submission was attempted.");
+      }
       await runStripe(browser, payment.url, saved.id);
 
       phase = "Webhook-driven supplier order before the customer receipt";
