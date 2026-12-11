@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
+import Link from "next/link";
 import { addMultipleItemsToCart } from "../../actions/Cart";
 import api from "../../util/Api";
+import { cartReviewRequired } from "../../util/cartStorage";
 import styles from "./grocery.module.css";
 
 const offerPrice = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -25,9 +27,12 @@ export default function GroceryCartSelection({ rows, onAdded }) {
   const [lookup, setLookup] = useState(null);
   const [retry, setRetry] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [reviewRequired, setReviewRequired] = useState(false);
   const itemKey = JSON.stringify([...new Set(rows.map(row => row.item._id))].sort());
   const lookupKey = JSON.stringify([itemKey, retry]);
   const current = lookup?.key === lookupKey ? lookup : null;
+
+  useEffect(() => { setReviewRequired(cartReviewRequired()); }, []);
 
   useEffect(() => {
     const items = JSON.parse(itemKey);
@@ -69,11 +74,12 @@ export default function GroceryCartSelection({ rows, onAdded }) {
   });
 
   async function addOffers() {
-    if (adding || !selected.length) return;
+    if (adding || reviewRequired || !selected.length) return;
     setAdding(true);
     try {
-      const saved = await dispatch(addMultipleItemsToCart(selected.map(line => line.product)));
-      if (saved) onAdded(selected.map(line => line.id));
+      const result = await dispatch(addMultipleItemsToCart(selected.map(line => line.product)));
+      if (result.confirmed.length) onAdded(result.confirmed.map(index => selected[index].id));
+      if (result.uncertain) setReviewRequired(true);
     } finally {
       setAdding(false);
     }
@@ -104,7 +110,8 @@ export default function GroceryCartSelection({ rows, onAdded }) {
           </label>
         );
       })}
-      <button type="button" className={styles.cartbtn1} disabled={!selected.length} onClick={addOffers}>
+      {reviewRequired && <p role="alert">Some additions could not be verified. <Link href="/cart">Review your cart</Link> before adding more.</p>}
+      <button type="button" className={styles.cartbtn1} disabled={!selected.length || reviewRequired} onClick={addOffers}>
         {adding ? "Saving to cart…" : `Add ${selected.length || "selected"} ${selected.length === 1 ? "offer" : "offers"} to cart`}
       </button>
     </fieldset>

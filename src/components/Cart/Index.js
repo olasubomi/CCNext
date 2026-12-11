@@ -31,7 +31,7 @@ function Cart(props) {
 
   useEffect(() => {
     console.log("getting cart");
-    dispatch(FetchCart());
+    dispatch(FetchCart({ review: true }));
   }, []);
 
   const hasItems = items?.length > 0;
@@ -51,6 +51,7 @@ function Cart(props) {
       item_image: item.picture,
       item_price: item.price,
       itemId: item.id,
+      lineId: item.lineId,
       userId: item.userId || "",
       storeName: item.store,
       currency: item.currency,

@@ -14,6 +14,7 @@ import { persistStore, persistReducer } from 'redux-persist'
 const persistConfig = {
   key: 'root',
   storage,
+  blacklist: ['Cart'],
 }
 
 const persistedReducer = persistReducer(persistConfig, rootReducer)

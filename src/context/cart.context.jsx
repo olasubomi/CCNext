@@ -1,6 +1,6 @@
-import { createContext, useState, useContext, useMemo } from "react";
-import { useDispatch } from "react-redux";
-import { addToCart } from "../actions";
+import { createContext, useEffect, useState, useContext } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { addMultipleItemsToCart, FetchCart } from "../actions/Cart";
 import { canItemBeAddedToCart } from "../util/canAddToCart";
 
 export const CartContext = createContext({
@@ -16,6 +16,11 @@ export const CartContext = createContext({
 export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState([]);
   const dispatch = useDispatch();
+  const customerId = useSelector(state => state.Auth.authUser?._id);
+  const verified = useSelector(state => state.Auth.isVerified);
+  useEffect(() => {
+    if (customerId && verified) dispatch(FetchCart());
+  }, [customerId, verified, dispatch]);
   const addItemsToCart = (item, toggle) => {
     console.log("context", { item1: item, toggle1: toggle });
 
