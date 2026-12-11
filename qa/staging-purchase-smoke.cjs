@@ -14,11 +14,27 @@ const ORDER_PAGE = "/dashboard/orders/orders";
 const DOC_DB_REGION = "DURHAM_NC";
 const TIMEOUT = 35_000;
 const TEST_PRICE = 630;
+const amountPattern = "(?:USD\\s*)?(?:US\\s*)?\\$\\s*" + (TEST_PRICE / 100).toFixed(2).replace(".", "\\.") + "(?:\\s*USD)?";
+const visibleAmount = new RegExp("^\\s*" + amountPattern + "\\s*$", "i");
+const payWithAmount = new RegExp("^Pay\\s+" + amountPattern + "$", "i");
+const payControl = new RegExp("^Pay(?:\\s+" + amountPattern + ")?$", "i");
+const labelledTotal = new RegExp("^Total(?: due| to pay)?\\s+" + amountPattern + "$", "i");
 const ID = /^[a-f0-9]{24}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const RECOVERY_RUN = "48717358416";
-const RECOVERY_HEAD = "5f4f321f51fffeb7701d6b51bb266f89c4feeebb";
-const RECOVERY_FAILURE = "Stopped during Stripe sandbox checkout. Stripe did not return a sandbox Checkout URL.";
+const PRE_SUBMIT_ATTEMPTS = [
+  {
+    run: RECOVERY_RUN,
+    head: "5f4f321f51fffeb7701d6b51bb266f89c4feeebb",
+    failure: "Stopped during Stripe sandbox checkout. Stripe did not return a sandbox Checkout URL.",
+  },
+  {
+    run: "48718161654",
+    head: "c2590bb0d47cc1bbe1805a2ce235feb0438418f6",
+    failure: "Stopped during Stripe URL validation before opening the browser. Stripe URL rejected (unsupported-checkout-path).",
+    requiresRecoveredCheckout: true,
+  },
+];
 const fixtureId = suffix => "cc48100000000000000000" + suffix;
 const FIXTURES = [
   { item: fixtureId("01"), store: fixtureId("11"), name: "Test rice", storeName: "Test Pantry" },
@@ -53,26 +69,32 @@ function pinnedConfig(input, env = process.env) {
   requireCheck(input && SHA.test(input.backendSha || "") && SHA.test(input.frontendSha || "") &&
     /^[a-zA-Z0-9_-]{6,128}$/.test(input.frontendBuildId || ""), "Expected exact staging revisions and Next build ID.");
   requireCheck(input.resumeRunId === undefined || input.resumeRunId === RECOVERY_RUN, "Unexpected sandbox recovery run.");
+  const canPurchase = env.GITHUB_EVENT_NAME === "workflow_dispatch"
+    ? env.QA_APPROVE_SANDBOX_PAYMENT === "true"
+    : env.GITHUB_EVENT_NAME === "push" && env.GITHUB_RUN_ATTEMPT === "2" && input.approveSecondAttempt === true;
+  requireCheck(!canPurchase || input.resumeRunId === RECOVERY_RUN, "Only the original pending sandbox checkout can be armed.");
   return {
     backendSha: input.backendSha, frontendSha: input.frontendSha, frontendBuildId: input.frontendBuildId,
-    resumeRunId: input.resumeRunId, retryKey: "staging-pickup-" + (input.resumeRunId || env.GITHUB_RUN_ID),
-    canPurchase: env.GITHUB_EVENT_NAME === "workflow_dispatch"
-      ? env.QA_APPROVE_SANDBOX_PAYMENT === "true"
-      : env.GITHUB_EVENT_NAME === "push" && env.GITHUB_RUN_ATTEMPT === "2" && input.approveSecondAttempt === true,
+    resumeRunId: input.resumeRunId, retryKey: "staging-pickup-" + (input.resumeRunId || env.GITHUB_RUN_ID), canPurchase,
   };
 }
 
-async function verifyPreSubmitFailure(run) {
+async function verifyPreSubmitFailure(attempt) {
   const repoApi = "https://api.github.com/repos/" + REPO;
-  const response = await read(repoApi + "/actions/runs/" + run + "/attempts/2/jobs");
+  const response = await read(repoApi + "/actions/runs/" + attempt.run + "/attempts/2/jobs");
   const jobs = response.jobs?.filter(job => job.name === "pickup" && job.workflow_name === "Staging pickup sandbox smoke" &&
-    job.conclusion === "failure" && job.head_sha === RECOVERY_HEAD && job.run_attempt === 2);
-  requireCheck(jobs?.length === 1 && Number.isSafeInteger(jobs[0].id), "The original sandbox run could not be verified.");
+    job.conclusion === "failure" && job.head_sha === attempt.head && job.run_attempt === 2);
+  requireCheck(jobs?.length === 1 && Number.isSafeInteger(jobs[0].id), "A prior sandbox run could not be verified.");
   const annotations = await read(repoApi + "/check-runs/" + jobs[0].id + "/annotations");
-  requireCheck(Array.isArray(annotations) && annotations.some(entry => entry.path === "qa/staging-purchase-smoke.cjs" &&
-    entry.annotation_level === "failure" && entry.message === RECOVERY_FAILURE),
-  "The original sandbox failure before payment submission could not be verified.");
-  reportCheck("Verified the original sandbox attempt stopped before submitting payment.");
+  const smoke = Array.isArray(annotations) ? annotations.filter(entry => entry.path === "qa/staging-purchase-smoke.cjs") : [];
+  requireCheck(smoke.some(entry => entry.annotation_level === "failure" && entry.message === attempt.failure) &&
+    !smoke.some(entry => /submit control was clicked|passed independent Stripe webhook/i.test(entry.message || "")),
+  "A prior sandbox failure before payment submission could not be verified.");
+  if (attempt.requiresRecoveredCheckout) {
+    requireCheck(smoke.some(entry => entry.annotation_level === "notice" &&
+      entry.message === "Recovered the original pending test checkout with its exact pickup fixture."),
+    "The prior recovery did not prove it reused the original pending checkout.");
+  }
 }
 
 async function read(url, { method = "GET", token, body, retryKey, format = "json" } = {}) {
@@ -147,19 +169,32 @@ function sandboxLocation(value, checkpoint) {
   catch { rejected("invalid-encoding"); }
   if (/(?:^|[^a-z])(?:cs|pk|sk|pi|seti)_live_/i.test(location) ||
     /[?&#](?:livemode=(?:true|1)|(?:mode|environment)=live)(?:[&#]|$)/i.test(location)) rejected("live-mode-marker");
-  const path = url.pathname.match(/^\/(c\/)?pay\/([^/]+)\/?$/);
-  if (!path) rejected("unsupported-checkout-path");
-  const checkoutToken = decodeURIComponent(path[2]);
-  if (!/^[A-Za-z0-9._~+=-]{1,1024}$/.test(checkoutToken)) rejected("unsupported-token-shape");
   if (checkpoint) {
-    const pathShape = path[1] ? "c-pay" : "pay";
-    const tokenShape = /^cs_test_/i.test(checkoutToken) ? "test-id" : "opaque";
-    reportCheck("Stripe URL validated at " + checkpoint + " (" + pathShape + "/" + tokenShape + ").");
+    const pathClass = /^\/(?:c\/)?pay\/[^/]+\/?$/.test(url.pathname) ? "known checkout path" : "provider path";
+    reportCheck("Stripe origin validated at " + checkpoint + " (" + pathClass + ").");
   }
   return url;
 }
 function stripeHost(url) {
   return url.protocol === "https:" && !url.port && !url.username && !url.password && stripeHosts.has(url.hostname);
+}
+
+async function verifyVisibleStripeFixture(page, checkpoint) {
+  const expectedOrigin = "https://checkout.stripe.com";
+  sandboxLocation(page.url(), checkpoint);
+  const badge = page.getByText(/^(test mode|sandbox)$/i).filter({ visible: true }).first();
+  await badge.waitFor({ state: "visible" });
+  const paymentButton = page.getByRole("button", { name: payWithAmount });
+  const totalByLabel = page.getByText(labelledTotal);
+  const totalRow = page.getByText(/^Total(?: due| to pay)?$/i).locator("..").getByText(visibleAmount);
+  const namedTotal = page.locator(".PaymentHeader-amount, [data-testid='total-amount'], [data-testid='checkout-total'], [data-testid='product-summary-total-amount']")
+    .filter({ hasText: visibleAmount });
+  const amount = paymentButton.or(totalByLabel).or(totalRow).or(namedTotal).filter({ visible: true }).first();
+  await amount.waitFor({ state: "visible" });
+  requireCheck(new URL(page.url()).origin === expectedOrigin && await badge.isVisible() && await amount.isVisible(),
+    "Stripe test mode, origin or amount changed during the fixture check.");
+  sandboxLocation(page.url());
+  reportCheck("Verified the visible Stripe sandbox badge and expected USD $6.30 at " + checkpoint + ".");
 }
 
 async function findStripeField(page, selector, required) {
@@ -194,6 +229,8 @@ async function runStripe(browser, hostedUrl, receiptId) {
       const requestedUrl = new URL(request.url());
       if (stageReceipt(requestedUrl) && request.isNavigationRequest()) return pauseReceipt(route);
       if (!stripeHost(requestedUrl)) return route.abort();
+      const mainNavigation = request.isNavigationRequest() && !["iframe", "frame"].includes(request.headers()["sec-fetch-dest"]);
+      if (mainNavigation && requestedUrl.origin !== "https://checkout.stripe.com") return route.abort();
       let response;
       try {
         response = await route.fetch({ maxRedirects: 0, timeout: TIMEOUT });
@@ -201,7 +238,7 @@ async function runStripe(browser, hostedUrl, receiptId) {
         if (redirect) {
           const destination = new URL(redirect, requestedUrl);
           if (stageReceipt(destination) && request.isNavigationRequest()) return pauseReceipt(route);
-          if (!stripeHost(destination)) return route.abort();
+          if (!stripeHost(destination) || (mainNavigation && destination.origin !== "https://checkout.stripe.com")) return route.abort();
         }
         await route.fulfill({ response });
       } catch {
@@ -217,9 +254,9 @@ async function runStripe(browser, hostedUrl, receiptId) {
     phase = "Stripe URL validation after navigation and before payment submission";
     sandboxLocation(page.url(), "after navigation");
     requireCheck(result?.ok(), "Stripe sandbox page did not load.");
-    phase = "Finding the Stripe test-mode badge and card inputs before payment submission";
-    const testModeBadge = page.getByText(/^(test mode|sandbox)$/i).filter({ visible: true }).first();
-    await testModeBadge.waitFor();
+    phase = "Verifying the visible Stripe test mode and amount before entering the card";
+    await verifyVisibleStripeFixture(page, "before card entry");
+    phase = "Entering the Stripe sandbox card before payment submission";
     const numberSelector = "input#cardNumber, input[name=cardnumber], input[autocomplete=cc-number]";
     const maybeCard = await findStripeField(page, numberSelector, false);
     if (!maybeCard) {
@@ -240,10 +277,9 @@ async function runStripe(browser, hostedUrl, receiptId) {
     if (country) await country.selectOption("US");
     const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
     if (postcode) await postcode.fill("27701");
-    phase = "Stripe URL and test-mode badge immediately before payment submission";
-    sandboxLocation(page.url(), "before submission");
-    await testModeBadge.waitFor();
-    const submit = page.getByRole("button", { name: /^Pay(?:\s+(?:US)?\$[\d.,]+)?$/i }).filter({ visible: true });
+    phase = "Verifying Stripe origin, visible test mode and amount immediately before payment submission";
+    await verifyVisibleStripeFixture(page, "before submission");
+    const submit = page.getByRole("button", { name: payControl }).filter({ visible: true });
     phase = "Stripe sandbox payment submission attempted";
     await submit.click();
     reportCheck("The Stripe sandbox submit control was clicked.");
@@ -329,8 +365,9 @@ async function runPurchase(config, browser, customer, manager) {
   phase = "Staging deployment and sandbox fixture";
   await verifyDeployment(config);
   if (config.resumeRunId) {
-    phase = "Verifying the prior sandbox run failed before submitting payment";
-    await verifyPreSubmitFailure(config.resumeRunId);
+    phase = "Verifying both prior sandbox runs failed before submitting payment";
+    await Promise.all(PRE_SUBMIT_ATTEMPTS.map(verifyPreSubmitFailure));
+    reportCheck("Verified both earlier attempts stopped before submitting payment and the previous recovery matched the original checkout.");
   }
   phase = "Admin purchasing assignment and supplier queue";
   await withAccount(browser, manager, async (managerToken, managerPage) => {
