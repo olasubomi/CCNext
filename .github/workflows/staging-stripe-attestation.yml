@@ -1,0 +1,34 @@
+name: Staging Stripe sandbox attestation
+
+on:
+  push:
+    branches: [qa/staging-stripe-attestation]
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-stripe-attestation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check proof on the original pending sandbox checkout
+        env:
+          NODE_DEBUG: ''
+          QA_GITHUB_METADATA_TOKEN: ${{ github.token }}
+          QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+        run: node qa/staging-stripe-attestation.cjs
