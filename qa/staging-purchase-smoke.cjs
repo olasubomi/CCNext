@@ -27,6 +27,9 @@ const stripeCardNumber = "input#cardNumber, input[name=cardnumber], input[autoco
 const ID = /^[a-f0-9]{24}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const RECOVERY_RUN = "48717358416";
+const UNPAID_OBSERVER_JOB = 150203184618;
+const UNPAID_OBSERVER_HEAD = "8998143ce198b8ca7b360cb5fb5c22fe41f02d45";
+const UNPAID_OBSERVATION = "stored_checkout_status=PAYMENT_PENDING session_status=open payment_status=unpaid intent_status=none has_payment_error=false";
 const PRE_SUBMIT_ATTEMPTS = [
   {
     run: RECOVERY_RUN,
@@ -123,6 +126,21 @@ async function verifyPreSubmitFailure(attempt, metadataToken) {
       entry.message === "Recovered the original pending test checkout with its exact pickup fixture."),
     "The prior recovery did not prove it reused the original pending checkout.");
   }
+}
+
+async function verifyUnpaidObservation(metadataToken) {
+  const source = "/repos/" + REPO;
+  const job = await readMetadata(source + "/actions/jobs/" + UNPAID_OBSERVER_JOB, metadataToken, "Prior unpaid observation job");
+  requireCheck(job.id === UNPAID_OBSERVER_JOB && job.head_sha === UNPAID_OBSERVER_HEAD && job.conclusion === "success" &&
+    job.name === "inspect" && job.workflow_name === "Read the existing staging Stripe provider status",
+  "The prior unpaid provider observation could not be verified.");
+  const notes = await readMetadata(source + "/check-runs/" + UNPAID_OBSERVER_JOB + "/annotations", metadataToken, "Prior unpaid observation result");
+  requireCheck(Array.isArray(notes) && notes.some(note => note.path === "qa/staging-stripe-provider-status.cjs" &&
+    note.annotation_level === "notice" && note.message === UNPAID_OBSERVATION), "The prior unpaid provider result could not be verified.");
+}
+
+function isPristineUnpaidProvider(body) {
+  return body?.session_status === "open" && body.payment_status === "unpaid" && body.intent_status === null && body.has_payment_error === false;
 }
 
 async function read(url, { method = "GET", token, metadataToken, body, retryKey, format = "json", dependency } = {}) {
@@ -312,6 +330,38 @@ async function findStripeField(page, selector, required) {
   return null;
 }
 
+async function typeStripeField(field, value) {
+  await field.focus();
+  await field.press("ControlOrMeta+A");
+  await field.press("Backspace");
+  await field.pressSequentially(value, { delay: 40 });
+  await field.press("Tab");
+}
+
+async function verifyStripeInputValidity(fields, submit) {
+  const states = await Promise.all(fields.map(field => field.evaluate(control =>
+    control.getClientRects().length > 0 && getComputedStyle(control).visibility === "visible" && control.willValidate === true &&
+    control.validity?.valid === true && control.getAttribute("aria-invalid") !== "true")));
+  const invalidFormControls = await submit.evaluate(button => {
+    const form = button.form;
+    if (!form) return -1;
+    return Array.from(form.elements).filter(control => control.willValidate && control.getClientRects().length > 0 &&
+      getComputedStyle(control).visibility === "visible" && (!control.validity.valid || control.getAttribute("aria-invalid") === "true")).length;
+  });
+  const valid = states.filter(Boolean).length;
+  requireCheck(states.length >= 3 && valid === states.length && invalidFormControls === 0,
+    "Stripe native input validation stopped before submission (checked=" + states.length + ", valid=" + valid +
+    ", invalid_form_controls=" + invalidFormControls + ").");
+}
+
+function stripePaymentPost(url, method, frameClass) {
+  if (method !== "POST" || !stripeHost(url)) return null;
+  if (/\/(?:payment_pages|payment_intents|checkout_sessions)\/[^/]+\/(?:confirm|capture|submit|complete)(?:\/|$)/i.test(url.pathname)) return "confirmation";
+  if (url.hostname === "api.stripe.com" && /\/v1\/(?:payment_methods|tokens)\/?$/i.test(url.pathname)) return "payment_method";
+  if (url.origin === STRIPE && frameClass !== "not_navigation") return "checkout_form";
+  return null;
+}
+
 async function runStripe(browser, payment, receiptId) {
   phase = "Verify provider sandbox attestation before opening the browser";
   const url = verifiedSandboxPayment(payment);
@@ -320,6 +370,11 @@ async function runStripe(browser, payment, receiptId) {
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
   let returned = false;
   let submitting = false;
+  let clicked = false;
+  const providerPosts = new Set();
+  const providerResponses = new Set();
+  const submissionSummary = () => "click_completed=" + clicked + " provider_post=" + ([...providerPosts].join(",") || "none") +
+    " provider_response=" + ([...providerResponses].join(",") || "none");
   const stageReceipt = destination => destination.origin === FRONTEND &&
     destination.pathname === "/checkout" && destination.searchParams.get("purchase") === receiptId;
   const pauseReceipt = route => {
@@ -332,6 +387,7 @@ async function runStripe(browser, payment, receiptId) {
     await context.route("**/*", async route => {
       const request = route.request();
       let response;
+      let providerPost;
       try {
         const requestedUrl = new URL(request.url());
         const frameClass = navigationFrameClass(request, page);
@@ -341,7 +397,10 @@ async function runStripe(browser, payment, receiptId) {
         if (!submitting && nonRead && /\/(?:confirm|capture|submit|complete)(?:\/|$)/i.test(requestedUrl.pathname)) {
           return await route.abort();
         }
+        providerPost = submitting ? stripePaymentPost(requestedUrl, request.method(), frameClass) : null;
+        if (providerPost) providerPosts.add(providerPost);
         response = await route.fetch({ maxRedirects: 0, timeout: TIMEOUT });
+        if (providerPost) providerResponses.add(Math.floor(response.status() / 100) + "xx");
         const redirect = response.status() >= 300 && response.status() < 400 && response.headers().location;
         if (redirect) {
           const destination = new URL(redirect, requestedUrl);
@@ -350,6 +409,7 @@ async function runStripe(browser, payment, receiptId) {
         }
         await route.fulfill({ response });
       } catch {
+        if (providerPost && !response) providerResponses.add("transport_error");
         await route.abort().catch(() => {});
       } finally {
         await response?.dispose().catch(() => {});
@@ -370,31 +430,35 @@ async function runStripe(browser, payment, receiptId) {
       if (await option.isVisible()) await option.click();
     }
     const emailField = await findStripeField(page, "input#email, input[type=email]", false);
-    if (emailField) await emailField.fill("chopchow-staging@example.com");
+    if (emailField) await typeStripeField(emailField, "chopchow-staging@example.com");
     const number = maybeCard || await findStripeField(page, stripeCardNumber, true);
-    await number.fill("4242424242424242");
+    await typeStripeField(number, "4242424242424242");
     const expiry = await findStripeField(page, "input#cardExpiry, input[name=exp-date], input[autocomplete=cc-exp]", true);
-    await expiry.fill("1234");
+    await typeStripeField(expiry, "1234");
     const securityCode = await findStripeField(page, "input#cardCvc, input[name=cvc], input[autocomplete=cc-csc]", true);
-    await securityCode.fill("123");
+    await typeStripeField(securityCode, "123");
     const name = await findStripeField(page, "input#billingName, input#cardholderName, input[autocomplete=cc-name]", false);
-    if (name) await name.fill("Chop Chow Staging QA");
+    if (name) await typeStripeField(name, "Chop Chow Staging QA");
     const country = await findStripeField(page, "select#billingCountry, select[name=billingCountry]", false);
     if (country) await country.selectOption("US");
     const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
-    if (postcode) await postcode.fill("27701");
+    if (postcode) await typeStripeField(postcode, "27701");
     phase = "Selecting a single Stripe Pay control before payment submission";
     const submit = await uniquePayControl(number);
+    phase = "Verifying native Stripe field validity before payment submission";
+    await verifyStripeInputValidity([number, expiry, securityCode, emailField, name, country, postcode].filter(Boolean), submit);
     phase = "Verifying Stripe origin and visible amount immediately before payment submission";
     await verifyVisibleStripeFixture(page, "before submission");
     phase = "Stripe sandbox payment submission attempted";
     submitting = true;
     await submit.click();
+    clicked = true;
     reportCheck("The Stripe sandbox submit control was clicked.");
     const until = Date.now() + 60_000;
     while (!returned && Date.now() < until) await delay(750);
-    requireCheck(returned, "Stripe did not confirm the sandbox payment with the expected return route.");
+    requireCheck(returned, "Stripe did not confirm the expected return route. " + submissionSummary());
   } finally {
+    if (submitting) reportCheck("Stripe submission transport " + submissionSummary());
     await context.close();
   }
 }
@@ -475,6 +539,7 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
   if (config.resumeRunId) {
     phase = "Verifying prior sandbox runs failed before submitting payment";
     await Promise.all(PRE_SUBMIT_ATTEMPTS.map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
+    await verifyUnpaidObservation(metadataToken);
     reportCheck("Verified earlier attempts stopped before submitting payment and the previous recovery matched the original checkout.");
   }
   phase = "Admin purchasing assignment and supplier queue";
@@ -523,7 +588,10 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
         requireCheck(saved.status === "DRAFT", "This run already has a payment attempt.");
       }
 
-      phase = config.resumeRunId ? "Retrieve the original Stripe sandbox session before submission" : "Prepare Stripe sandbox checkout";
+      phase = "Confirm the original provider session is still open and untouched";
+      const provider = await read(API + CHECKOUT + saved.id + "/provider-status", { token: customerToken, dependency: "Staging provider status" });
+      requireCheck(isPristineUnpaidProvider(provider), "The original provider session is no longer open, unpaid and free of an intent or payment error.");
+      phase = "Retrieve the original Stripe sandbox session before submission";
       const started = Date.now();
       const payment = await read(API + CHECKOUT + saved.id + "/payment", { method: "POST", token: customerToken });
       if (config.resumeRunId && !payment?.url) {
@@ -596,4 +664,5 @@ if (require.main === module) {
 module.exports = {
   pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
   verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
+  isPristineUnpaidProvider, typeStripeField, verifyStripeInputValidity, stripePaymentPost,
 };
