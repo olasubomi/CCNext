@@ -82,7 +82,7 @@ function nextBuild(html) {
   return state ? JSON.parse(state[1]).buildId : null;
 }
 
-async function verifyDeployment(config, includeApp = true) {
+async function verifyDeployment(config) {
   const githubRoot = "https://api.github.com/repos/olasubomi/";
   const branchRef = "/git/ref/heads/staging-main";
   const [backend, frontend] = await Promise.all([
@@ -91,13 +91,11 @@ async function verifyDeployment(config, includeApp = true) {
   ]);
   requireCheck(backend.object?.sha === config.backendSha && frontend.object?.sha === config.frontendSha,
     "Staging branch changed after deployment verification.");
-  if (includeApp) {
-    const [html, sample] = await Promise.all([
-      read(FRONTEND + "/checkout?sample=1", { format: "html" }), read(API + SAMPLE),
-    ]);
-    requireCheck(nextBuild(html) === config.frontendBuildId, "Hosted frontend build differs from the verified staging build.");
-    validateSample(sample);
-  }
+  const [html, sample] = await Promise.all([
+    read(FRONTEND + "/checkout?sample=1", { format: "html" }), read(API + SAMPLE),
+  ]);
+  requireCheck(nextBuild(html) === config.frontendBuildId, "Hosted frontend build differs from the verified staging build.");
+  validateSample(sample);
 }
 function differentOrder(orders, before, since) {
   const matches = orders.filter(order => {
@@ -295,7 +293,7 @@ async function runPurchase(config, browser, customer, manager) {
       if (!config.canPurchase) return;
 
       phase = "Save a single staging checkout";
-      await verifyDeployment(config, false);
+      await verifyDeployment(config);
       const saved = await read(API + "/api/order/createOrder", {
         method: "POST", token: customerToken, retryKey: config.retryKey, body: { ...PURCHASE, quote_hash: quote.quote_hash },
       });
@@ -331,7 +329,7 @@ async function runPurchase(config, browser, customer, manager) {
       requireCheck(page?.ok() && new URL(customerPage.url()).origin === FRONTEND, "Customer receipt UI did not load on staging.");
       await customerPage.getByRole("heading", { name: "Your purchase is confirmed", exact: true }).waitFor();
       await customerPage.getByText("Order " + candidate.id + " · picked up", { exact: true }).waitFor();
-      await verifyDeployment(config, false);
+      await verifyDeployment(config);
       console.log("Passed: one sandbox payment, one supplier order and confirmed customer pickup.");
     });
   });
