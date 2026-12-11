@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import Head from "next/head";
+import { useSelector } from "react-redux";
 import Link from "next/link";
 import Sidenav2 from "../../src/components/Header/sidenav2";
 import Header from "../../src/components/Header/Header";
@@ -16,6 +17,7 @@ import {
 } from "../../src/components/dashboard/dashboard.module.css";
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "../../src/util/Api";
+import { storeRequestMessage } from "../../src/util/storeManagement";
 import { GoTriangleUp } from "react-icons/go";
 import { useMediaQuery } from "../../src/hooks/usemediaquery";
 import { IoIosCloseCircle } from "react-icons/io";
@@ -27,13 +29,8 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { TimePicker } from "@mui/x-date-pickers/TimePicker";
 import { styled } from "@mui/material/styles";
 import Switch from "@mui/material/Switch";
-import GooglePlacesAutocomplete from "../../src/components/dashboard/googleplacesautocomplete";
 import { toast } from "react-toastify";
-import moment from "moment";
-import { ModalPopup } from "../../src/components/modal/modal";
-import { FormModal } from "../../src/components/modal/form-modal";
-import { SuccessModal } from "../../src/components/suggest-store/success-modal";
-import { getAllISOCodes } from "iso-country-currency";
+import dayjs from "dayjs";
 import { SubAdmins } from "../../src/components/management";
 
 const List = [
@@ -109,73 +106,52 @@ const AntSwitch = styled(Switch)(({ theme }) => ({
     boxSizing: "border-box",
   },
 }));
-const Management = () => {
-  const router = useRouter();
-  const { id, storeId } = router.query;
-  console.log('Store ID from query:', storeId);
+const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const profileFields = ["store_name", "email", "phone_number", "description"];
 
+function clockValue(value) {
+  if (value == null) return dayjs("2018-01-01");
+  const clock = typeof value === "string" && /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i.exec(value.trim());
+  if (clock) {
+    const [, hour, minute, second = "00", period] = clock;
+    const hours = period ? Number(hour) % 12 + (period.toUpperCase() === "PM" ? 12 : 0) : Number(hour);
+    if (hours > 23 || Number(minute) > 59 || Number(second) > 59) return null;
+    return dayjs("2018-01-01").hour(hours).minute(Number(minute)).second(Number(second));
+  }
+  const parsed = dayjs(value);
+  return parsed.isValid() ? parsed : null;
+}
+
+function storeHours(hours) {
+  return Object.fromEntries(days.map(day => [day, {
+    from: clockValue(hours?.[day]?.from),
+    to: clockValue(hours?.[day]?.to),
+    open: hours?.[day]?.open ?? true,
+  }]));
+}
+
+const Management = ({ storeId, routeReady }) => {
+  const router = useRouter();
   const [active, setActive] = useState(1);
-  const [user, setUser] = useState({});
   const [showCategory, setShowCategory] = useState(false);
   const ref = useRef();
   const [value, setValue] = useState("");
   const [filteredItems, setFilteredItems] = useState([]);
   const [storeData, setStoreData] = useState(null);
+  const [access, setAccess] = useState(null);
+  const [storeLoading, setStoreLoading] = useState(true);
+  const [storeError, setStoreError] = useState("");
+  const [signedOut, setSignedOut] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const request = useRef(null);
+  const saveLock = useRef(false);
   const [show, setShow] = useState(false);
   const [items, setItems] = useState([]);
   const [store, setStore] = useState([]);
   const [oneStore, setOneStore] = useState("");
-  const [open, setOpen] = useState(false);
-  const [openSuccessModal, setOpenSuccessModal] = useState(false);
   const [userInventory, setUserInventory] = useState([]);
-  const [openModal, setOpenModal] = useState(false);
   const matches = useMediaQuery("(min-width: 700px)");
-  const days = [
-    "sunday",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-  ];
-  const [times, setTimes] = useState({
-    sunday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-    monday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-    tuesday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-    wednesday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-    thursday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-    friday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-    saturday: {
-      from: "2018-01-01T00:00:00.000Z",
-      to: "2018-01-01T00:00:00.000Z",
-      open: true,
-    },
-  });
+  const [times, setTimes] = useState(() => storeHours());
   function handleTime(time, day, when) {
     // times[day][when] = time;
     setTimes({ ...times, [day]: { ...times[day], [when]: time } });
@@ -221,29 +197,14 @@ const Management = () => {
     setFilteredProducts(filteredProducts);
   };
 
-  const [formState, setFormState] = useState({
-    store_name: "",
-    email: "",
-    phone: "",
-    intro: "",
-    profile_picture: {},
-    background_picture: {},
-    phone_number: "",
-    store_owner: "",
-    supplier_address: {
-      city: "",
-      state: "",
-      zip_code: "",
-      country: "",
-      address: "",
-    },
-  });
+  const [formState, setFormState] = useState({ supplier_address: {} });
 
-  useEffect(() => {
-    const user = JSON.parse(localStorage.getItem("user" || "{}"));
-    setUser(user);
-    handleGetStore();
-  }, [storeId]);
+  function changeAddress(field, value) {
+    setFormState(current => ({
+      ...current,
+      supplier_address: { ...current.supplier_address, [field]: value },
+    }));
+  }
 
   const handleActive = (id) => {
     setActive(id);
@@ -400,61 +361,55 @@ const Management = () => {
   }
 
   const handleGetStore = useCallback(async () => {
-    if (storeId) {
-      try {
-        const response = await axios.get(`/stores/getstore/${storeId}`);
-        const store = response?.data?.data?.supplier;
-        setFormState({
-          store_name: store?.store_name,
-          email: store?.email,
-          phone_number: store?.phone_number,
-          store_owner: store?.store_owner,
-          supplier_address: {
-            city: store?.supplier_address?.city,
-            state: store?.supplier_address?.state,
-            zip_code: store?.supplier_address?.zip_code,
-            country: store?.supplier_address?.country,
-            address: store?.supplier_address?.address,
-          },
-          profile_picture: store?.profile_picture || "",
-          background_picture: store?.background_picture || "",
-          store_owner: store?.store_owner || "",
-        });
-        setStoreData(store);
-        if (store?.background_picture) {
-          const image = document.querySelector("#background_picture");
-          image.src = store?.background_picture;
-        }
-        if (store?.profile_picture) {
-          const image = document.querySelector("#profile_picture");
-          image.src = store?.profile_picture;
-        }
-        const hours = store?.hours;
-
-        if (Object.keys(hours).length) {
-          let time = {};
-          days.forEach((element) => {
-            const from = hours[element]?.from;
-            const to = hours[element]?.to;
-            const inputDate = "2018-01-01";
-            const fromTimeString = `${inputDate}T${from}.000Z`;
-            const fromDateTime = moment(fromTimeString).format();
-
-            const toTimeString = `${inputDate}T${to}.000Z`;
-            const toDateTime = moment(toTimeString).format();
-            time[element] = {
-              from: fromDateTime,
-              to: toDateTime,
-              open: hours[element]?.open,
-            };
-          });
-          setTimes(time);
-        }
-      } catch (error) {
-        console.log(error);
+    if (!storeId) return false;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setStoreLoading(true);
+    setStoreError("");
+    setSignedOut(false);
+    try {
+      const { data } = await axios.get(`/stores/manage/${encodeURIComponent(storeId)}`, {
+        signal: controller.signal,
+      });
+      const supplier = data?.data?.supplier;
+      const permissions = data?.data?.access;
+      if (supplier?._id?.toLowerCase() !== storeId.toLowerCase() ||
+          typeof permissions?.canEditProfile !== "boolean" ||
+          typeof permissions.canManageStaff !== "boolean") {
+        throw new Error("Unexpected store management response");
       }
+      if (controller.signal.aborted) return false;
+      setStoreData(supplier);
+      setAccess(permissions);
+      setFormState({
+        store_name: supplier.store_name ?? "",
+        email: supplier.email ?? "",
+        phone_number: supplier.phone_number ?? "",
+        description: supplier.description ?? "",
+        supplier_address: { ...supplier.supplier_address },
+        profile_picture: supplier.profile_picture || "",
+        background_picture: supplier.background_picture || "",
+      });
+      setTimes(storeHours(supplier.hours));
+      return true;
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setStoreData(null);
+        setAccess(null);
+        setStoreError(storeRequestMessage(error, "Unable to load this store. Try again."));
+        setSignedOut(error.response?.status === 401);
+      }
+      return false;
+    } finally {
+      if (!controller.signal.aborted) setStoreLoading(false);
     }
   }, [storeId]);
+
+  useEffect(() => {
+    if (routeReady && storeId) handleGetStore();
+    return () => request.current?.abort();
+  }, [routeReady, storeId, handleGetStore]);
 
   const [categories, setCategories] = useState([
     {
@@ -488,43 +443,58 @@ const Management = () => {
       console.log(e, "errr");
     }
   };
-  const handleUpdateProfile = useCallback(async () => {
+  async function updateStore(form, fallback) {
+    if (!access?.canEditProfile || saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
     try {
-      const form = new FormData();
-      for (let element in formState) {
-        if (formState[element]) {
-          if (element === "supplier_address" || element === "currency") {
-            form.append(element, JSON.stringify(formState[element]));
-          } else {
-            form.append(element, formState[element]);
-          }
-        }
+      const { data } = await axios.putForm(`/stores/updatestore/${encodeURIComponent(storeId)}`, form);
+      if (data?.data?._id?.toLowerCase() !== storeId.toLowerCase()) {
+        throw new Error("Unexpected store update response");
       }
-      const response = await axios.put(`/stores/updatestore/${storeId}`, form);
-      handleGetStore();
-      toast.success("Store updated");
-    } catch (e) { }
-  }, [formState, storeId]);
+      const refreshed = await handleGetStore();
+      toast.success(refreshed ? "Store updated" : "Store updated. Refresh the page for the latest details.");
+    } catch (error) {
+      toast.error(storeRequestMessage(error, fallback));
+    } finally {
+      setSaving(false);
+      saveLock.current = false;
+    }
+  }
 
-  const handleChangeTime = useCallback(async () => {
-    const handleFormat = (val) => {
-      return new Date(val).toLocaleTimeString();
-    };
+  function handleUpdateProfile() {
     const form = new FormData();
-    const formattedTime = {};
-    for (let ele in times) {
-      formattedTime[ele] = {
-        ...times[ele],
-        from: handleFormat(times[ele]?.from),
-        to: handleFormat(times[ele]?.to),
+    for (const field of profileFields) {
+      if (formState[field] !== (storeData?.[field] ?? "")) form.append(field, formState[field]);
+    }
+    if (JSON.stringify(formState.supplier_address) !== JSON.stringify(storeData?.supplier_address || {})) {
+      form.append("supplier_address", JSON.stringify(formState.supplier_address));
+    }
+    for (const field of ["profile_picture", "background_picture"]) {
+      if (formState[field] instanceof File) form.append(field, formState[field]);
+    }
+    if (form.keys().next().done) return;
+    updateStore(form, "Unable to update store.");
+  }
+
+  function handleChangeTime() {
+    const formatted = {};
+    for (const day of days) {
+      const { from, to, open } = times[day];
+      if (open && (!from?.isValid() || !to?.isValid())) {
+        toast.error(`Enter valid opening and closing times for ${day}.`);
+        return;
+      }
+      formatted[day] = {
+        open,
+        from: from?.isValid() ? from.format("HH:mm:ss") : "",
+        to: to?.isValid() ? to.format("HH:mm:ss") : "",
       };
     }
-    form.append("hours", JSON.stringify(formattedTime));
-    try {
-      const response = await axios.put(`/stores/updatestore/${storeId}`, form);
-      toast.success("Store updated");
-    } catch (e) { }
-  }, [times]);
+    const form = new FormData();
+    form.append("hours", JSON.stringify(formatted));
+    updateStore(form, "Unable to update store hours.");
+  }
 
   const deleteInventory = async (id, item_id) => {
     try {
@@ -542,9 +512,8 @@ const Management = () => {
     }
   };
   useEffect(() => {
-    fetchOneUserInventory();
-  }, []);
-  console.log(userInventory, "respp")
+    if (access?.canEditProfile) fetchOneUserInventory();
+  }, [access?.canEditProfile, storeId]);
   return (
     <div className={container + " " + col2}>
       <Head>
@@ -563,128 +532,58 @@ const Management = () => {
       <div className={empty}></div>
       <div className={center}>
         <div>
-          <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
-          {open && <ModalPopup setOpen={setOpen} />}
-          {openModal && (
-            <FormModal
-              setOpenSuccessModal={setOpenSuccessModal}
-              setOpenModal={setOpenModal}
-              _id={storeId}
-            />
-          )}
-          {openSuccessModal && (
-            <SuccessModal
-              storeId={storeId}
-              title={`Submitted Successfully`}
-              text={`Thank you for your submission, Our dedicated team will 
-              now carefully review your claim. Rest assured, we'll keep you
-               updated on the progress every step of the way.`}
-              button2={true}
-              btnTitle3={`Back to Store`}
-              onClick={() => router.push(`/store/${storeId}`)}
-            />
-          )}
+          <Link className={styles.inventoryLink} href="/dashboard/manage-store">Back to Manage Stores</Link>
+          {routeReady && !storeId && <p>Choose a store from Manage Stores.</p>}
+          {storeId && storeLoading && <p role="status">Loading store details…</p>}
+          {storeError && <p role="alert">{storeError}</p>}
+          {signedOut ? <Link href="/login">Sign in to manage this store</Link> : storeError &&
+            <button type="button" onClick={handleGetStore}>Retry loading store</button>}
+          {storeData && access && (
+            <>
+              <h2>{storeData.store_name}</h2>
+              <Link
+                className={styles.inventoryLink}
+                href={{ pathname: "/dashboard/manage-store/inventory", query: { storeId } }}
+              >
+                Purchasing inventory
+              </Link>
           <div className={styles.flex}>
             {matches ? (
               <>
                 <div className={styles.summaryCard}>
-                  {List.map((elem) => (
-                    <div
+                  {List.map(elem => (
+                    <button
                       key={elem.id}
-                      onClick={() => {
-                        if (
-                          elem.name === "Store Info" ||
-                          elem.name === "Meals/Products"
-                        ) {
-                          handleActive(elem.id);
-                        } else {
-                          if (formState.store_owner) {
-                            handleActive(elem.id);
-                          } else {
-                            setOpen(true);
-                          }
-                        }
-                      }}
+                      type="button"
+                      aria-pressed={active === elem.id}
+                      onClick={() => handleActive(elem.id)}
                       className={styles.active}
                     >
-                      <div
-                        className={
-                          active === elem.id ? styles.border : styles.noborder
-                        }
-                      ></div>
-                      <h6
-                        className={
-                          active === elem.id &&
-                            formState.store_owner !== undefined
-                            ? styles.activeText
-                            : formState.store_owner === "" &&
-                              [3, 4, 5, 6].includes(elem.id)
-                              ? styles.undefinedOwnerText
-                              : styles.name
-                        }
-                      >
-                        {elem.name}
-                      </h6>
-                    </div>
+                      <span className={active === elem.id ? styles.border : styles.noborder} />
+                      <span className={active === elem.id ? styles.activeText : styles.name}>{elem.name}</span>
+                    </button>
                   ))}
                 </div>
                 <div className={styles.border_bottom} />
               </>
             ) : (
               <div className={styles.summaryCard2}>
-                {List.map((elem) => (
-                  <div
+                {List.map(elem => (
+                  <button
                     key={elem.id}
-                    onClick={() => {
-                      if (
-                        elem.name === "Store Info" ||
-                        elem.name === "Meals/Products"
-                      ) {
-                        handleActive(elem.id);
-                      } else {
-                        if (formState.store_owner) {
-                          handleActive(elem.id);
-                        } else {
-                          setOpen(true);
-                        }
-                      }
-                    }}
-                    className={
-                      active === elem.id && formState.store_owner !== undefined
-                        ? styles.active2
-                        : formState.store_owner === "" &&
-                          [3, 4, 5, 6].includes(elem.id)
-                          ? styles.undefinedOwnerText
-                          : styles.inactive
-                    }
+                    type="button"
+                    aria-pressed={active === elem.id}
+                    onClick={() => handleActive(elem.id)}
+                    className={active === elem.id ? styles.active2 : styles.inactive}
                   >
-                    <h6
-                      className={
-                        active === elem.id &&
-                          formState.store_owner !== undefined
-                          ? styles.activeText2
-                          : formState.store_owner === "" &&
-                            [3, 4, 5, 6].includes(elem.id)
-                            ? styles.undefinedOwnerText
-                            : styles.name
-                      }
-                    >
-                      {elem.name}
-                    </h6>
-                  </div>
+                    <span className={active === elem.id ? styles.activeText2 : styles.name}>{elem.name}</span>
+                  </button>
                 ))}
               </div>
             )}
             <div className={styles.store}>
               {active === 1 && (
                 <>
-                  <div className={styles.flextitle}>
-                    {!Boolean(formState.store_owner) && (
-                      <button onClick={() => setOpenModal(true)}>
-                        Claim this Store
-                      </button>
-                    )}
-                  </div>
                   <div className={styles.storeInfo}>
                     <div>
                       <h5 className={styles.h5}>
@@ -792,15 +691,8 @@ const Management = () => {
                         <div className={styles.column}>
                           <label>City</label>
                           <input
-                            onChange={(e) => {
-                              setFormState({
-                                ...formState,
-                                supplier_address: {
-                                  city: e.target.value,
-                                },
-                              });
-                            }}
-                            value={formState.supplier_address.city}
+                            onChange={event => changeAddress("city", event.target.value)}
+                            value={formState.supplier_address.city ?? ""}
                             type="text"
                             name="supplier_address.city"
                           />
@@ -808,15 +700,8 @@ const Management = () => {
                         <div className={styles.column}>
                           <label>State</label>
                           <input
-                            onChange={(e) => {
-                              setFormState({
-                                ...formState,
-                                supplier_address: {
-                                  state: e.target.value,
-                                },
-                              });
-                            }}
-                            value={formState.supplier_address.state}
+                            onChange={event => changeAddress("state", event.target.value)}
+                            value={formState.supplier_address.state ?? ""}
                             type="text"
                             name="supplier_address.state"
                           />
@@ -826,15 +711,8 @@ const Management = () => {
                         <div className={styles.column}>
                           <label>Zip Code</label>
                           <input
-                            onChange={(e) => {
-                              setFormState({
-                                ...formState,
-                                supplier_address: {
-                                  zip_code: e.target.value,
-                                },
-                              });
-                            }}
-                            value={formState.supplier_address.zip_code}
+                            onChange={event => changeAddress("zip_code", event.target.value)}
+                            value={formState.supplier_address.zip_code ?? ""}
                             type="text"
                             name="supplier_address.zip_code"
                           />
@@ -842,57 +720,12 @@ const Management = () => {
                         <div className={styles.column}>
                           <label>Country</label>
                           <input
-                            onChange={(e) => {
-                              setFormState({
-                                ...formState,
-                                supplier_address: {
-                                  country: e.target.value,
-                                },
-                              });
-                            }}
-                            value={formState.supplier_address.country}
+                            onChange={event => changeAddress("country", event.target.value)}
+                            value={formState.supplier_address.country ?? ""}
                             type="text"
                             name="supplier_address.country"
                           />
                         </div>
-                      </div>
-                      <div className={styles.column}>
-                        <label>Address</label>
-
-                        {/* <GooglePlacesAutocomplete
-                          defaultInputValue={formState.supplier_address.address}
-                          handleValueChange={(
-                            address,
-                            place_id,
-                            lat,
-                            lng,
-                            zip_code,
-                            country,
-                            state,
-                            city
-                          ) => {
-                            const countries = getAllISOCodes().find(
-                              (ele) => ele?.countryName === country
-                            );
-                            setFormState({
-                              ...formState,
-                              currency: {
-                                name: countries.countryName,
-                                symbol: countries.symbol,
-                              },
-                              supplier_address: {
-                                address,
-                                place_id,
-                                lat,
-                                lng,
-                                zip_code,
-                                country,
-                                state,
-                                city,
-                              },
-                            });
-                          }}
-                        /> */}
                       </div>
                     </div>
                     <div className={styles.borderBottom} />
@@ -901,8 +734,8 @@ const Management = () => {
                       <div className={styles.column}>
                         <label>Address</label>
                         <input
-                          onchange={handleChange}
-                          value={formState.address}
+                          onChange={event => changeAddress("address", event.target.value)}
+                          value={formState.supplier_address.address ?? ""}
                           type="text"
                           name="address"
                         />
@@ -914,9 +747,8 @@ const Management = () => {
                         <label>Intro</label>
                         <textarea
                           onChange={handleChange}
-                          value={formState.intro}
-                          type="text"
-                          name="intro"
+                          value={formState.description}
+                          name="description"
                         />
                       </div>
                     </div>
@@ -930,6 +762,7 @@ const Management = () => {
                   >
                     <button
                       onClick={handleUpdateProfile}
+                      disabled={saving || !access.canEditProfile}
                       className={styles.updateBtn}
                     >
                       Update Profile
@@ -1424,6 +1257,7 @@ const Management = () => {
                   >
                     <button
                       onClick={handleChangeTime}
+                      disabled={saving || !access.canEditProfile}
                       className={styles.updateBtn}
                     >
                       Update Hours
@@ -1432,11 +1266,9 @@ const Management = () => {
                 </div>
               )}
               {active === 5 && (
-                <SubAdmins
-                  storeId={storeId}
-                  storeData={storeData}
-                  handleGetStore={handleGetStore}
-                />
+                access.canManageStaff
+                  ? <SubAdmins storeId={storeId} storeData={storeData} handleGetStore={handleGetStore} />
+                  : <p>Only the store owner can manage sub-admins.</p>
               )}
               {active === 6 && (
                 <div>
@@ -1559,10 +1391,17 @@ const Management = () => {
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-export default Management;
+export default function ManagementPage() {
+  const router = useRouter();
+  const userId = useSelector(state => state.Auth.authUser?._id);
+  const storeId = typeof router.query.storeId === "string" ? router.query.storeId : "";
+  return <Management key={`${userId || "current-session"}/${storeId}`} storeId={storeId} routeReady={router.isReady} />;
+}

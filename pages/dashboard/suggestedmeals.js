@@ -55,6 +55,7 @@ import { debounce } from "lodash";
 
 const SuggestedMeals = (props) => {
   const router = useRouter();
+  const selectedUserType = useSelector((state) => state.userType.selectedUserType);
   const [addPublicMeal, setAddPublicMeal] = useState();
   const [searchType, setSearchType] = useState("Meal");
   const [searchOption, setSearchOption] = useState();
@@ -75,7 +76,6 @@ const SuggestedMeals = (props) => {
   const [openModal, setOpenModalState] = useState(false);
   const [openModal2, setOpenModal2State] = useState(false);
   const [statusType, setStatusTypeState] = useState("");
-  const [storeStatus, setStoreStatus] = useState("");
   const [page, setPageState] = useState(1);
   const [pages, setPagesState] = useState(1);
   const [ingredientsStringSyntax, setIngredientsString] = useState([]);
@@ -113,6 +113,7 @@ const SuggestedMeals = (props) => {
   const [allMeasurement, setAllMeasurement] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
   const [allStores, setAllStores] = useState([]);
+  const [storeListError, setStoreListError] = useState("");
   const [filter, setFilter] = useState({
     item_type: false,
     first_letter: false,
@@ -140,8 +141,8 @@ const SuggestedMeals = (props) => {
   }, [props.Auth, filteredCat]);
 
   useEffect(() => {
-    getAllStores();
-  }, [props.auth, filteredStores]);
+    if (selectedUserType === "admin" && searchType === "Store") getAllStores();
+  }, [props.auth, filteredStores, selectedUserType, searchType]);
 
   const getUserItems = (newPage, item_name = "") => {
     if (selectedUserType) {
@@ -413,74 +414,61 @@ const SuggestedMeals = (props) => {
       console.log(e);
     }
   };
-  const getAllStores = async (newPage, name) => {
+  const getAllStores = async (nextPage = storePage, name = searchSuggestedSuggestion) => {
     try {
-      const params_ = {};
-
-      for (let entry in filteredStores) {
-        params_[entry] = filteredStores[entry];
-      }
-      if (name) {
-        params_.store_key = name;
-      }
-      const resp = await axios.get(
-        `/stores/getallstores/${newPage ? newPage : storePage}`,
+      const { data } = await axios.get(
+        `/stores/moderation/list/${nextPage}`,
         {
-          params: params_,
+          params: { ...filteredStores, store_key: name },
         }
       );
-      if (Array.isArray(resp?.data?.data.products)) {
-        setAllStores(resp?.data?.data.products);
-
-        setStorePages(Math.ceil(resp.data.data.count / 10));
-      }
-    } catch (e) {
-      console.log("err", e);
+      setAllStores(data.data.products);
+      setStorePages(Math.max(1, Math.ceil(data.data.count / 10)));
+      setStorePage(nextPage);
+      setStoreListError("");
+    } catch (error) {
+      setAllStores([]);
+      const status = error.response?.status;
+      setStoreListError(status === 401 || status === 403
+        ? "Only a verified platform administrator can review stores."
+        : "Could not load stores for review.");
     }
   };
 
   const handleStoreNext = (lastPage = false) => {
-    if (storePage !== storePages) {
-      getAllStores(lastPage ? storePages : storePage + 1);
-      if (lastPage) {
-        setStorePage(storePage);
-      } else {
-        setStorePage((prev) => prev + 1);
-      }
-    }
+    if (storePage < storePages) getAllStores(lastPage ? storePages : storePage + 1);
   };
 
   const handleStorePrev = (lastPage = false) => {
-    if (storePage !== 1) {
-      getAllStores(lastPage ? 1 : storePage - 1);
-      if (lastPage) {
-        setStorePage(1);
-      } else {
-        setStorePage((prev) => prev - 1);
-      }
-    }
+    if (storePage > 1) getAllStores(lastPage ? 1 : storePage - 1);
   };
   const updateStoreStatus = async (type, storeId) => {
     try {
-      setStoreStatus(type);
-      const res = await axios.put(`/stores/updatestore/${storeId}`, {
+      const { data } = await axios.patch(`/stores/moderation/${storeId}/status`, {
         status: type,
       });
-      toggleChangeStoreStatus();
+      setChangeStoreStatus(false);
       getAllStores();
       toast.success("Status successfully updated");
-    } catch (e) {
-      console.log(e, "errr");
+      return data.data.supplier;
+    } catch (error) {
+      const status = error.response?.status;
+      toast.error(status === 401 || status === 403
+        ? "Only a verified platform administrator can change store status."
+        : "Could not update store status. Please try again.");
+      return null;
     }
   };
 
   const deleteStore = async (id) => {
     try {
-      const resp = await axios.delete(`/stores/deletestore/${id}`);
+      await axios.delete(`/stores/deletestore/${id}`);
       toast.success("Store deleted successfully");
       getAllStores();
-    } catch (e) {
-      console.log(e);
+    } catch (error) {
+      toast.error(error.response?.status === 409
+        ? "Store deletion is currently paused."
+        : "Could not delete the store.");
     }
   };
 
@@ -533,7 +521,7 @@ const SuggestedMeals = (props) => {
     if (searchType === "Item") {
       getUserItems(0, searchSuggestedSuggestion);
     } else if (searchType === "Store") {
-      getAllStores(0, searchSuggestedSuggestion);
+      getAllStores(1);
     } else if (searchType === "Category") {
       getAllCategories(0, searchSuggestedSuggestion);
     } else if (searchType === "Description") {
@@ -780,7 +768,7 @@ const SuggestedMeals = (props) => {
     setChangeStatusState(!changeStatus);
   }
   function toggleChangeStoreStatus() {
-    setChangeStoreStatus(!changeStoreStatus);
+    setChangeStoreStatus((open) => !open);
   }
 
   const handleStatusType = async (type, id) => {
@@ -1375,10 +1363,6 @@ const SuggestedMeals = (props) => {
     }
   };
   // console.log(suggestion.prepime, 'prep time not showing')
-  const selectedUserType = useSelector(
-    (state) => state.userType.selectedUserType
-  );
-
   return (
     <div className={container + " " + col2}>
       <div className="alert">
@@ -1836,22 +1820,21 @@ const SuggestedMeals = (props) => {
                               handleCatFilter={handleCatFilter}
                             />
                           )}
-                          {searchType === "Store" && (
+                          {searchType === "Store" && (storeListError ? (
+                            <p role="alert">{storeListError}</p>
+                          ) : (
                             <SuggestedStores
-                              setStoreStatus={setStoreStatus}
-                              storeStatus={storeStatus}
                               changeStoreStatus={changeStoreStatus}
                               toggleChangeStoreStatus={toggleChangeStoreStatus}
                               allstores={allStores}
                               filteredStores={filteredStores}
-                              setFilteredStores={setFilteredStores}
                               handleFilterStores={handleFilterStores}
                               deleteStore={deleteStore}
                               updateStoreStatus={updateStoreStatus}
                               openStoreSuggestion={openStoreSuggestion}
                               setOpenStoreSuggestion={setOpenStoreSuggestion}
                             />
-                          )}
+                          ))}
                         </>
                       )}
                     </div>
