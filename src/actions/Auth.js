@@ -117,7 +117,7 @@ export const userSignIn = (email, password, remember, callback) => {
           dispatch({ type: IS_VERIFIED, payload: true });
           toast.success("Login Successful", { toastId: customId });
         } else {
-          toast.warning("Your account needs verification. Open Profile Settings to verify your account.");
+          toast.warning(<div>Your account needs verification. <a href="/dashboard/userprofile#basic-information">Verify Account</a></div>);
         }
 
         //toast.success(data.data.message);
@@ -431,29 +431,16 @@ export const socialSignIn = (token) => {
   };
 };
 
-export const sendEmailOTP = ({ email }) => {
-  return (dispatch) => {
-    dispatch({ type: FETCH_START });
-    axios
-      .post("/user/sendemailotp", { email })
-      .then(({ data }) => {
-        console.log(" resend email api success ----: ", data.message);
-        dispatch({ type: FETCH_SUCCESS, payload: data.message });
-      })
-      .catch((err) => {
-        dispatch({
-          type: FETCH_ERROR,
-          payload: "error resending email",
-        });
-        dispatch({
-          type: TRIGGER_SNACK,
-          payload: {
-            showSnack: true,
-            snackMessage: "error resending email",
-          },
-        });
-      });
-  };
+export const sendEmailOTP = ({ email }) => async (dispatch) => {
+  dispatch({ type: FETCH_START });
+  try {
+    await axios.post("/user/sendemailotp", { email });
+    dispatch({ type: FETCH_SUCCESS });
+    return { success: true };
+  } catch (err) {
+    dispatch({ type: FETCH_ERROR, payload: "Unable to request verification code" });
+    return { success: false, message: err.response?.status === 429 ? "Please wait before requesting another code." : "Unable to request verification code. Please try again." };
+  }
 };
 
 // export const OpenVerification = () => {
@@ -490,8 +477,7 @@ export const verifyEmailOTP = ({ email, otp }) => {
 
       const { data } = await axios.post("/user/verifyEmailOTP", { email, otp });
 
-      console.log("resend email API success:", data.message);
-      console.log("resend email API success:", data.data.user);
+
 
       if (data?.data?.success) {
         localStorage.setItem("x-auth-token", data.data.token);
