@@ -8,12 +8,19 @@ const {
 } = require("./staging-purchase-smoke.cjs");
 
 const STRIPE = "https://checkout.stripe.com";
-const PINNED_BACKEND = "a60f614ce1bfe258201833b555b6bd7d1abe27e1";
-const LATEST_PRE_CARD_ATTEMPT = {
+const PINNED_BACKEND = "1b9a757d06f951b225ff5433133fef89c7d4d7ed";
+const priorAttempts = [...PRE_SUBMIT_ATTEMPTS, {
+  run: "48718832320", head: "923931448f907660f15936a9bd3d070f18c09750",
+  failure: "Stopped during Staging deployment and sandbox fixture. Unexpected HTTP 403.",
+}, {
   run: "48719412693", head: "351f3701a95f54afa49620e5be334843f06b389e",
   failure: "Stopped during Verifying the visible Stripe test mode and amount before entering the card. A request or browser check failed.",
   requiresRecoveredCheckout: true,
-};
+}, {
+  run: "48842808580", head: "87fc0b56c677ac61050d98ba6fb5fbdb0794ab89",
+  failure: "Stopped during Selecting a single Stripe Pay control before payment submission. A request or browser check failed.",
+  requiresRecoveredCheckout: true,
+}];
 
 let phase = "workflow-identity";
 function requireCheck(condition) {
@@ -128,6 +135,59 @@ function inspectDocument() {
     visibleText: bodyText.trim().length > 0,
     documentReady: document.readyState === "complete",
   };
+}
+
+function inspectPaymentControls() {
+  function nameClass(value) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    if (!text) return "none";
+    if (/^Pay$/i.test(text)) return "pay";
+    if (/^Pay now$/i.test(text)) return "pay_now";
+    if (/^Pay(?: now)?\s+(?:USD\s*)?(?:US\s*)?\$\s*6\.30(?:\s*USD)?$/i.test(text)) return "pay_expected_total";
+    if (/^Pay(?: now)?\s+\$?\s*6\.30\s*USD$/i.test(text)) return "pay_expected_total";
+    if (/^Pay with Link$/i.test(text)) return "pay_with_link";
+    if (/^Pay securely(?: now)?$/i.test(text)) return "pay_securely";
+    if (/^Process payment$/i.test(text)) return "process_payment";
+    if (/^(?:processing|submitting|loading|please wait|confirming)(?:\b|…)/i.test(text)) return "processing";
+    if (/^(?:submit|complete|confirm) payment$/i.test(text)) return "submit_payment";
+    if (/^Pay\b/i.test(text)) return "pay_other";
+    return "other";
+  }
+  function markerClass(value) {
+    const markers = {
+      "hosted-payment-submit-button": "hosted_payment_submit", "checkout-payment-submit-button": "checkout_payment_submit",
+      "checkout-submit-button": "checkout_submit", "payment-submit-button": "payment_submit",
+      "submit-button": "generic_submit", "pay-button": "generic_pay",
+    };
+    if (!value) return "none";
+    if (Object.hasOwn(markers, value)) return markers[value];
+    return /(?:^|[-_])(?:pay|submit)(?:[-_]|$)/i.test(value) ? "other_pay_marker" : "other";
+  }
+  const selector = "button, input[type=submit], input[type=button], [role=button], [data-testid='hosted-payment-submit-button'], " +
+    "[data-testid='checkout-payment-submit-button'], [data-testid='checkout-submit-button'], [data-testid='payment-submit-button']";
+  return [...document.querySelectorAll(selector)].filter(element => {
+    const style = getComputedStyle(element);
+    return element.getClientRects().length > 0 && style.display !== "none" && style.visibility === "visible" && style.opacity !== "0";
+  }).slice(0, 100).map(element => {
+    const tag = element.tagName === "BUTTON" ? "button" : element.tagName === "INPUT" ? "input"
+      : element.getAttribute("role") === "button" ? "role_button" : "marked_node";
+    const type = ["submit", "button", "reset"].includes(element.type) ? element.type : "none";
+    // A submit input's HTML label is safe to classify, but never inspect payment field values.
+    const visibleLabel = element.innerText || (tag === "input" && ["submit", "button"].includes(type) ? element.getAttribute("value") : "");
+    const labelledBy = (element.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).slice(0, 10)
+      .map(id => document.getElementById(id)?.innerText || "").join(" ");
+    const enclosing = element.closest("form");
+    const associated = enclosing || element.form;
+    return {
+      tag, type, visible_name: nameClass(visibleLabel), aria_name: nameClass(element.getAttribute("aria-label")),
+      labelled_name: nameClass(labelledBy), title_name: nameClass(element.getAttribute("title")),
+      marker: markerClass(element.getAttribute("data-testid")),
+      submit_class: element.classList.contains("SubmitButton"), form: enclosing ? "enclosed" : associated ? "associated" : "none",
+      form_has_card_marker: !!associated?.querySelector("input#cardNumber,input[autocomplete=cc-number],iframe[title*='card number' i]"),
+      enabled: !element.matches(":disabled") && !element.closest("[inert],[aria-disabled='true']"),
+      accessibility_exposed: !element.closest("[aria-hidden='true'],[hidden],[inert]"),
+    };
+  });
 }
 
 function isExistingPageInit(url, method) {
@@ -279,6 +339,7 @@ async function inspectExistingPage(browser, hostedUrl) {
       try { return new URL(page.url()).origin === STRIPE; } catch { return false; }
     })();
     const visibleFrames = [];
+    const payControlGroups = new Map();
     let trustedFrames = 0;
     let embeddedChallengeFrame = 0;
     let trustedFrameInspectionErrors = 0;
@@ -295,7 +356,15 @@ async function inspectExistingPage(browser, hostedUrl) {
         if (!stripeHost(origin) && !isStripeChildDocument(origin)) continue;
         trustedFrames++;
       }
-      try { visibleFrames.push(await frame.evaluate(inspectDocument)); }
+      try {
+        visibleFrames.push(await frame.evaluate(inspectDocument));
+        const controls = await frame.evaluate(inspectPaymentControls);
+        for (const control of controls) {
+          const fields = { frame: frame === page.mainFrame() ? "main" : "trusted_child", ...control };
+          const key = JSON.stringify(fields);
+          payControlGroups.set(key, (payControlGroups.get(key) || 0) + 1);
+        }
+      }
       catch { trustedFrameInspectionErrors++; }
     }
     const any = key => visibleFrames.some(frame => frame[key] === true);
@@ -321,6 +390,14 @@ async function inspectExistingPage(browser, hostedUrl) {
     const observed = [...buckets.entries()].sort((left, right) => priority(right[0]) - priority(left[0]) || right[1] - left[1]);
     for (const [group, count] of observed.slice(0, 24)) report({ traffic_group: group, count });
     report({ unreported_traffic_groups: Math.max(0, observed.length - 24) });
+    const controls = [...payControlGroups.entries()].map(([group, count]) => ({ ...JSON.parse(group), count }));
+    const priorityControl = control => control.submit_class || control.type === "submit" ||
+      [control.visible_name, control.aria_name, control.labelled_name, control.title_name]
+        .some(name => /^(?:pay|process|submit)/.test(name)) ||
+      !["none", "other"].includes(control.marker);
+    controls.sort((left, right) => Number(priorityControl(right)) - Number(priorityControl(left)) || right.count - left.count);
+    for (const control of controls.slice(0, 24)) report({ payment_control: true, ...control });
+    report({ unreported_payment_control_groups: Math.max(0, controls.length - 24) });
   } finally {
     await context.close();
   }
@@ -331,11 +408,11 @@ async function main() {
   delete process.env.QA_GITHUB_METADATA_TOKEN;
   const customer = readAccounts().find(account => account.name === "Customer");
   requireCheck(process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_REPOSITORY === "olasubomi/CCNext" &&
-    process.env.GITHUB_REF === "refs/heads/qa/staging-stripe-diagnostic" && metadataToken);
+    process.env.GITHUB_REF === "refs/heads/qa/staging-stripe-pay-control" && metadataToken);
   phase = "backend-pin";
   requireCheck(await backendRef(metadataToken) === PINNED_BACKEND);
   phase = "prior-pre-card-failures";
-  await Promise.all([...PRE_SUBMIT_ATTEMPTS, LATEST_PRE_CARD_ATTEMPT].map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
+  await Promise.all(priorAttempts.map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
   phase = "staging-sandbox-configuration";
   await readStagingSample();
   phase = "verified-customer";
@@ -349,7 +426,8 @@ async function main() {
     phase = "original-pending-checkout";
     // The earlier exact job proofs establish that this checkout key already exists.
     const saved = await read(API + "/api/order/createOrder", {
-      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN, body: { ...PURCHASE, quote_hash: quote.quote_hash },
+      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN,
+      body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
     });
     const pending = saved.status === "PAYMENT_PENDING" && saved.payment_configured === true &&
       /^[a-f0-9]{24}$/.test(saved.id || "") && saved.currency === "USD" && saved.total_cents === TEST_PRICE &&
@@ -363,7 +441,9 @@ async function main() {
     requireCheck(await backendRef(metadataToken) === PINNED_BACKEND);
     // This endpoint retrieves the provider's existing session for a pending checkout.
     const payment = await read(API + "/api/order/checkout/" + saved.id + "/payment", { method: "POST", token });
-    requireCheck(typeof payment?.url === "string");
+    const sandboxAttested = payment?.sandbox === true && payment.amount_total === TEST_PRICE && payment.currency === "usd";
+    report({ provider_sandbox_amount_attested: sandboxAttested });
+    requireCheck(sandboxAttested && typeof payment?.url === "string");
     sandboxLocation(payment.url);
     phase = "browser-only-diagnostic";
     const { chromium } = require("playwright");
@@ -382,5 +462,5 @@ if (require.main === module) {
 }
 module.exports = {
   isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass, readStagingSample,
-  navigationFrameClass, allowExistingStripeRoute, allowStripeChildRead,
+  navigationFrameClass, allowExistingStripeRoute, allowStripeChildRead, inspectPaymentControls,
 };

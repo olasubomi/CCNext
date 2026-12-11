@@ -1,8 +1,8 @@
-name: Read-only staging Stripe checkout diagnostic
+name: Read-only staging Stripe Pay control diagnostic
 
 on:
   push:
-    branches: [qa/staging-stripe-diagnostic]
+    branches: [qa/staging-stripe-pay-control]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   inspect:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-stripe-diagnostic'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-stripe-pay-control'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
