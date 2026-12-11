@@ -1,0 +1,79 @@
+name: Staging verified session smoke
+
+on:
+  push:
+    branches: [qa/staging-auth-session]
+    paths: ['.github/workflows/staging-auth-session-read.yml']
+
+permissions: {}
+
+jobs:
+  sessions:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-auth-session'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check verified staging sessions without changing QA accounts
+        env:
+          QA_CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          QA_SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          QA_SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+          QA_ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          QA_ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          QA_DRIVER_EMAIL: ${{ secrets.QA_DRIVER_EMAIL }}
+          QA_DRIVER_PASSWORD: ${{ secrets.QA_DRIVER_PASSWORD }}
+          QA_SECOND_CUSTOMER_EMAIL: ${{ secrets.QA_SECOND_CUSTOMER_EMAIL }}
+          QA_SECOND_CUSTOMER_PASSWORD: ${{ secrets.QA_SECOND_CUSTOMER_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const origin = 'https://chopchowserver2.onrender.com';
+          const roles = [
+            ['Customer', 'CUSTOMER'], ['Supplier', 'SUPPLIER'], ['Admin', 'ADMIN'],
+            ['Driver', 'DRIVER'], ['Second customer', 'SECOND_CUSTOMER'],
+          ];
+          const privateFields = new Set([
+            'password', 'passwordHash', 'tokens', 'token', 'accessToken', 'refreshToken',
+            'passwordResetToken', 'emailValidationToken', 'emailVerificationChallenge',
+            'emailVerificationOtp', 'emailVerificationCode', 'otp',
+          ]);
+
+          function hasPrivateFields(value) {
+            return value !== null && typeof value === 'object' && Object.entries(value).some(
+              ([key, field]) => privateFields.has(key) || hasPrivateFields(field)
+            );
+          }
+
+          function send(path, init = {}) {
+            return fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(24_000) });
+          }
+
+          async function check(key) {
+            const email = process.env['QA_' + key + '_EMAIL'];
+            const password = process.env['QA_' + key + '_PASSWORD'];
+            if (!email || !password) return 'Missing secrets';
+            const login = await send('/api/user/signin', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password }),
+            });
+            if (login.status === 401) return 'Invalid credentials';
+            if (!login.ok) return 'Sign-in HTTP ' + login.status;
+            const { data } = await login.json();
+            if (data?.isVerified === false) return 'Unverified account';
+            if (data?.isVerified !== true || typeof data.token !== 'string' ||
+                !/^[a-f0-9]{24}$/i.test(data.user?._id || '')) return 'Unexpected sign-in response';
+            if (hasPrivateFields(data.user)) return 'Sign-in user response contains private fields';
+            const verify = await send('/api/user/verifyToken/', { headers: { Authorization: 'Bearer ' + data.token } });
+            if (!verify.ok) return 'Session verification HTTP ' + verify.status;
+            const claims = (await verify.json()).data;
+            if (claims?.id !== data.user._id || hasPrivateFields(claims)) return 'Session identity or redaction mismatch';
+            return 'Verified sign-in and scoped session';
+          }
+
+          for (const [role, key] of roles) {
+            let result;
+            try { result = await check(key); } catch { result = 'Server or network error'; }
+            console.log('::notice title=Staging session ' + role + '::' + result);
+            if (result !== 'Verified sign-in and scoped session') process.exitCode = 1;
+          }
+          JS
