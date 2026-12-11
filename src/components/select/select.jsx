@@ -35,7 +35,7 @@ const customStyles = {
   // singleValue: (defaultStyles) => ({ ...defaultStyles, color: "#fff" }),
 };
 
-export const DropDownSelect = ({ placeholder, onSelect, onChange, options, formatOptionLabel, noOptionsMessage, onMenuScrollToBottom }) => {
+export const DropDownSelect = ({ placeholder, onSelect, onChange, options, formatOptionLabel, noOptionsMessage, onMenuScrollToBottom, inputValue, disabled }) => {
 
   return (
     <div className="App">
@@ -43,7 +43,11 @@ export const DropDownSelect = ({ placeholder, onSelect, onChange, options, forma
         onMenuScrollToBottom={onMenuScrollToBottom}
         placeholder={placeholder}
         className='custom'
-        onInputChange={(e) => onChange(e)}
+        inputValue={inputValue}
+        isDisabled={disabled}
+        onInputChange={(value, meta) => {
+          if (inputValue === undefined || meta.action === "input-change") onChange(value);
+        }}
         options={options}
         styles={customStyles}
         maxMenuHeight={'23rem'}

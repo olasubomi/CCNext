@@ -4,26 +4,27 @@ import Image from "next/image";
 
 export const MobileInputs = ({
   getItem,
-  setValue,
+  searchValue,
+  selectCatalogItem,
   setItemsToAdd,
   setIsShow,
   addItemToGrocery,
   itemsToAdd,
   item,
   measurements,
-  addJsonDataToGroceryList
+  addJsonDataToGroceryList,
+  savingItem,
 }) => {
   return (
     <div className={styles.grid2}>
       <DropDownSelect
-        onChange={(value) => {
-          getItem(value);
-          setValue(value);
-        }}
+        onChange={getItem}
+        inputValue={searchValue}
+        disabled={savingItem}
         noOptionsMessage={() => (
           <div className={styles.noOptions}>
             <p className={styles.no_item}>Item Not Found</p>
-            <button className={styles.btn3} onClick={addJsonDataToGroceryList}>
+            <button className={styles.btn3} onClick={addJsonDataToGroceryList} disabled={savingItem}>
               Add Item to List
             </button>
             <div
@@ -48,9 +49,7 @@ export const MobileInputs = ({
           </div>
         )}
         options={item}
-        onSelect={(option) =>
-          setItemsToAdd({ ...itemsToAdd, itemId: option.value })
-        }
+        onSelect={selectCatalogItem}
         placeholder="Search meals, products and ingredients"
         formatOptionLabel={(e, { context }) =>
           context === "value" ? (
@@ -92,13 +91,15 @@ export const MobileInputs = ({
         <input
           placeholder="Quantity"
           value={itemsToAdd.quantity}
+          disabled={savingItem}
           onChange={(e) =>
             setItemsToAdd({ ...itemsToAdd, quantity: e.target.value })
           }
           className={styles.inputbg}
         />
         <DropDownSelect
-          onChange={(value) => console.log(value)}
+          onChange={() => {}}
+          disabled={savingItem}
           onSelect={(option) =>
             setItemsToAdd({ ...itemsToAdd, measurement: option.value })
           }
@@ -106,7 +107,7 @@ export const MobileInputs = ({
           placeholder="Measurement"
         />
       </div>
-      <button className={styles.btn2} onClick={() => addItemToGrocery()}>
+      <button className={styles.btn2} onClick={addItemToGrocery} disabled={savingItem || !itemsToAdd.itemId}>
         Add New Item
       </button>
     </div>

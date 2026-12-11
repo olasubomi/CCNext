@@ -8,7 +8,7 @@ import { BsArrowRight } from "react-icons/bs";
 import Image from "next/image";
 import noteGif from "../../public/assets/icons/gif.gif";
 import { DropDownSelect } from "../../src/components/select/select";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "../../src/components/modal/popup-modal";
 import Footer from "../../src/components/Footer/Footer";
 import { IoMdCloseCircle } from "react-icons/io";
@@ -17,14 +17,13 @@ import { toast } from "react-toastify";
 import { GroceryModal } from "../../src/components/modal/grocery-modal";
 import Popup1 from "../../src/components/popups/popup1";
 import Popup2 from "../../src/components/popups/popup2";
-import { useCart } from "../../src/context/cart.context";
 import { SuggestModal } from "../../src/components/modal/suggest-modal";
 import { useMediaQuery } from "../../src/hooks/usemediaquery";
 import { MobileTable } from "../../src/components/mobile/table.mobile";
 import { MobileInputs } from "../../src/components/mobile/inputs.mobile";
 import { Cards } from "../../src/components/cards/cards";
 import { CardDropdown } from "../../src/components/dropdown/dropdown";
-import { useDispatch } from "react-redux";
+import GroceryCartSelection, { groceryRowId } from "../../src/components/grocery/GroceryCartSelection";
 
 import {
   addItemToLocalGroceryList,
@@ -34,7 +33,6 @@ import {
 import { LoginPrompt } from "../../src/components/modal/login-prompt";
 import { UserIcon } from "../../src/components/icons";
 import { useSelector } from "react-redux";
-import { addMultipleItemsToCart } from "../../src/actions/Cart";
 
 const GroceryPage = () => {
   const customStyles = {
@@ -88,61 +86,28 @@ const GroceryPage = () => {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [selectionReset, setSelectionReset] = useState(0);
+  const searchVersion = useRef(0);
+  const [savingItem, setSavingItem] = useState(false);
   const [measurement_value, setMeasurementValue] = useState("");
   const [measurement_value_1, setMeasurementValue_1] = useState("");
-  const { addItemsToCart, cartItems, cartHasItem, AddSelectionToCart } =
-    useCart();
-  const [isUserOnline, setIsUserOnline] = useState(true);
+  const [isUserOnline, setIsUserOnline] = useState(null);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const { authUser } = useSelector((state) => state.Auth);
-  const [selectAll, setSelectAll] = useState(false);
-  const [selectedItem, setSelectedItem] = useState([]);
-  const [selectList, setSelectList] = useState([]);
+  const [selectedRows, setSelectedRows] = useState([]);
+  const [showSuppliers, setShowSuppliers] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(1);
 
-  const dispatch = useDispatch();
+  const catalogRows = (itemList.groceryItems || []).filter(row => row.item?._id);
+  const cartRows = catalogRows.filter(row => selectedRows.includes(groceryRowId(row)));
+  const selectAll = catalogRows.length > 0 && cartRows.length === catalogRows.length;
 
-  const SelectItemLogic = (data, checked) => {
-    if (checked) {
-      const newList = [...selectedItem, data];
-      setSelectedItem(newList);
-    } else {
-      const newList = selectedItem.filter((item) => item.id !== data.id);
-      setSelectedItem(newList);
-    }
-  };
-  const addMultipleIToCart = () => {
-    selectedItem.map((item) => {
-      if (item.inventories.length < 1) {
-        toast.info(`Item ${item.item_name} not available for sale!`);
-        return;
-      }
-
-      if (!item.inventories.some((inventory) => inventory.in_stock)) {
-        toast.info(`Item ${item.item_name}  is out of stock!`);
-        return;
-      }
-    });
-    const payload = selectedItem.map((item) => {
-      return {
-        userId: item.user,
-        storeId: "",
-        store_name: "",
-        itemId: item._id,
-        quantity: item.qty,
-        item_price: item.item_price,
-        currency: "$",
-        item_image: item.itemImage0,
-        itemName: item.item_name,
-        item_type: item.item_type ? item.item_type : "Meal",
-      };
-    });
-
-    dispatch(addMultipleItemsToCart(payload));
-  };
+  function selectRow(row, checked) {
+    const id = groceryRowId(row);
+    setSelectedRows(selection => checked ? [...new Set([...selection, id])] : selection.filter(key => key !== id));
+  }
 
   const [measurements, setMeasurement] = useState([
     {
@@ -151,12 +116,8 @@ const GroceryPage = () => {
     },
   ]);
 
-  const [item, setItems] = useState([
-    {
-      value: "",
-      label: "",
-    },
-  ]);
+  const [item, setItems] = useState([]);
+
   const [itemsToAdd, setItemsToAdd] = useState({
     itemId: "",
     quantity: "",
@@ -190,6 +151,7 @@ const GroceryPage = () => {
           .map((element) => ({
             label: element.measurement_name?.split("_").join(" "),
             value: element._id,
+            record: element,
           }));
 
         setMeasurement((prevMeasurements) => [
@@ -208,63 +170,55 @@ const GroceryPage = () => {
     }
   };
 
-  const addItemToGrocery = async () => {
-    if (isUserOnline) {
-      const user = JSON.parse(localStorage.getItem("user"));
-      const payload = {
-        userId: user._id,
-        groceryList: {
-          listName: itemList.listName,
-          groceryItems: {
-            itemId: itemsToAdd.itemId,
-          },
-        },
-      };
-      if (itemsToAdd.quantity) {
-        payload.groceryList.groceryItems.quantity = itemsToAdd.quantity;
-      }
-      if (itemsToAdd.measurement) {
-        payload.groceryList.groceryItems.measurement = itemsToAdd.measurement;
-      }
-      try {
-        const response = await axios(`/groceries`, {
-          method: "post",
-          data: payload,
-        });
-        setItemsToAdd({
-          itemId: "",
-          quantity: "",
-          measurement: "",
-        });
-        setValue("");
-        setMeasurementValue("");
-        setSelectionReset(n => n + 1);
-        getList();
-        toast.success("Item added successfully");
-      } catch (error) {
-        console.log(error);
-      }
-    } else {
-      const item_name =
-        item.find((element) => element?.value === itemsToAdd.itemId) || {};
-      const response = await axios.get(`/items/filter/${item_name?.label}`);
+  function resetGroceryInput() {
+    searchVersion.current += 1;
+    setItems([]);
+    setItemsToAdd({ itemId: "", quantity: "", measurement: "" });
+    setValue("");
+    setMeasurementValue("");
+    setMeasurementValue_1("");
+    setSelectionReset(version => version + 1);
+  }
 
-      const resp = await axios.get(`/measurement/1?status=Public`);
-      const measurement = resp.data.data?.measurement?.find(
-        (ele) => ele?._id === itemsToAdd.measurement
-      );
-      const resp_ = addItemToLocalGroceryList(
-        Number(id),
-        response.data.data[0],
-        itemsToAdd.quantity,
-        measurement ?? null
-      );
-      setItemsToAdd({itemId:"", quantity:"", measurement:""});
-      setValue("");
-      setMeasurementValue("");
-      setSelectionReset(n => n + 1);
-      getList();
+  const addItemToGrocery = async () => {
+    if (savingItem || isUserOnline === null || !itemsToAdd.itemId) return;
+    if (catalogRows.some(row => row.item._id === itemsToAdd.itemId)) {
+      toast.info("This item is already on your list.");
+      return;
+    }
+    setSavingItem(true);
+    try {
+      if (isUserOnline) {
+        const user = JSON.parse(localStorage.getItem("user") || "null");
+        if (!user?._id || !localStorage.getItem("x-auth-token")) throw new Error("Sign in to edit your grocery list.");
+        await axios.post("/groceries", {
+          userId: user._id,
+          groceryList: {
+            listName: itemList.listName,
+            groceryItems: {
+              itemId: itemsToAdd.itemId,
+              ...(itemsToAdd.quantity && { quantity: itemsToAdd.quantity }),
+              ...(itemsToAdd.measurement && { measurement: itemsToAdd.measurement }),
+            },
+          },
+        });
+      } else {
+        const chosen = item.find(option => option.value === itemsToAdd.itemId)?.catalogItem;
+        const measure = measurements.find(option => option.value === itemsToAdd.measurement)?.record;
+        if (!chosen || !addItemToLocalGroceryList(Number(id), chosen, itemsToAdd.quantity, measure ?? null)) {
+          throw new Error("The item was not saved locally.");
+        }
+      }
+      const updated = await getList();
+      if (!updated?.groceryItems?.some(row => row.item?._id === itemsToAdd.itemId)) {
+        throw new Error("The saved list does not contain this item.");
+      }
+      resetGroceryInput();
       toast.success("Item added successfully");
+    } catch {
+      toast.error("Could not confirm the item was saved. Check your list before trying again.");
+    } finally {
+      setSavingItem(false);
     }
   };
 
@@ -277,10 +231,10 @@ const GroceryPage = () => {
             "Content-Type": "application/json",
           },
         });
-        setItemList(response.data.data.data.groceryList);
-        setSelectList(response.data.data.data.groceryList.groceryItems);
-        //setItemList(response.data.data.data.groceryList.groceryItems.map(item => ({ ...item.item, selected: false })));
-        setSimilar(response.data.data.data.similar[0]);
+        const list = response.data.data.data.groceryList;
+        setItemList(list);
+        setSimilar(response.data.data.data.similar?.[0] || []);
+        return list;
       } catch (error) {
         console.log(error);
       }
@@ -289,38 +243,33 @@ const GroceryPage = () => {
       if (response) {
         setItemList(response);
         setSimilar([]);
+        return response;
       }
     }
   };
 
   const addJsonDataToGroceryList = async () => {
+    if (savingItem || !value.trim()) return;
+    if (!isUserOnline) { setShowLoginPrompt(true); return; }
+    const itemName = value.trim();
+    setSavingItem(true);
     try {
-      let data = {
+      await axios.post("/groceries/grocery-item", {
         listName: itemList.listName,
-        item_name: value,
-      };
-      if (itemsToAdd.quantity) {
-        data.quantity = itemsToAdd.quantity;
-      }
-      if (itemsToAdd.measurement) {
-        data.measurement = itemsToAdd.measurement;
-      }
-      const response = await axios(`/groceries/grocery-item`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        data: data,
+        item_name: itemName,
+        ...(itemsToAdd.quantity && { quantity: itemsToAdd.quantity }),
+        ...(itemsToAdd.measurement && { measurement: itemsToAdd.measurement }),
       });
-      setItemsToAdd({
-        itemId: "",
-        quantity: "",
-        measurement: "",
-      });
-      getList();
+      const updated = await getList();
+      if (!updated?.groceryItems?.some(row => row.itemData?.item_name === itemName)) {
+        throw new Error("The saved list does not contain this item.");
+      }
+      resetGroceryInput();
       toast.success("Item added successfully");
-    } catch (error) {
-      console.log(error);
+    } catch {
+      toast.error("Could not confirm the item was saved. Check your list before trying again.");
+    } finally {
+      setSavingItem(false);
     }
   };
 
@@ -340,11 +289,7 @@ const GroceryPage = () => {
         },
         data: data,
       });
-      setItemsToAdd({
-        itemId: "",
-        quantity: "",
-        measurement: "",
-      });
+      resetGroceryInput();
       getList();
       toast.success("Measurement added successfully");
     } catch (error) {
@@ -353,23 +298,32 @@ const GroceryPage = () => {
   };
 
   const getItem = async (name) => {
+    const version = ++searchVersion.current;
+    setValue(name);
+    setItemsToAdd(selection => ({ ...selection, itemId: "" }));
+    if (!name.trim()) { setItems([]); return; }
     try {
-      const response = await axios.get(`/items/filter/${name}`);
-      const resp = response.data.data.map((element) => {
-        return {
-          label: element.item_name,
-          value: element._id,
-          image: element?.itemImage0,
-          price: element?.item_price ? `$${element?.item_price}` : "No Price",
-          store: element?.store_available?.store_name || "No store",
-        };
-      });
-      setItems(resp);
-    } catch (error) {
-      console.log(error);
+      const response = await axios.get("/items/filter/" + encodeURIComponent(name.trim()));
+      const options = response.data.data.map(element => ({
+        label: element.item_name,
+        value: element._id,
+        catalogItem: element,
+        image: element.itemImage0,
+        price: element.item_price ? "$" + element.item_price : "No Price",
+        store: element.store_available?.store_name || "No store",
+      }));
+      if (version === searchVersion.current) setItems(options);
+    } catch {
+      if (version === searchVersion.current) setItems([]);
     }
-    return name;
   };
+
+  function selectCatalogItem(option) {
+    if (!option) return;
+    searchVersion.current += 1;
+    setValue("");
+    setItemsToAdd(selection => ({ ...selection, itemId: option.value }));
+  }
 
   const deleteItemFromGrocery = async (id) => {
     try {
@@ -409,7 +363,7 @@ const GroceryPage = () => {
   };
 
   useEffect(() => {
-    getList();
+    if (isUserOnline !== null && id) getList();
   }, [isUserOnline, id]);
   useEffect(() => {
     getAllMeasurement(page);
@@ -533,10 +487,9 @@ const GroceryPage = () => {
             <div className={styles.grid}>
               <DropDownSelect
                 key={"item-" + selectionReset}
-                onChange={(value) => {
-                  getItem(value);
-                  setValue(value);
-                }}
+                onChange={getItem}
+                inputValue={value}
+                disabled={savingItem}
                 customStyles={customStyles}
                 noOptionsMessage={() => (
                   <div className={styles.noOptions}>
@@ -544,6 +497,7 @@ const GroceryPage = () => {
                     <button
                       onClick={addJsonDataToGroceryList}
                       className={styles.btn3}
+                      disabled={savingItem}
                     >
                       Add Item to List
                     </button>
@@ -575,9 +529,7 @@ const GroceryPage = () => {
                   </div>
                 )}
                 options={item}
-                onSelect={(option) =>
-                  setItemsToAdd({ ...itemsToAdd, itemId: option.value })
-                }
+                onSelect={selectCatalogItem}
                 placeholder="Search meals, products and ingredients"
                 formatOptionLabel={(e, { context }) =>
                   context === "value" ? (
@@ -634,12 +586,15 @@ const GroceryPage = () => {
               <input
                 placeholder="Quantity"
                 value={itemsToAdd.quantity}
+                disabled={savingItem}
                 onChange={(e) =>
                   setItemsToAdd({ ...itemsToAdd, quantity: e.target.value })
                 }
                 className={styles.inputbg}
               />
               <DropDownSelect
+                key={"measurement-" + selectionReset}
+                disabled={savingItem}
                 onChange={(value) => setMeasurementValue(value)}
                 onSelect={(option) =>
                   setItemsToAdd({ ...itemsToAdd, measurement: option.value })
@@ -650,12 +605,9 @@ const GroceryPage = () => {
               />
               <button
                 className={styles.btn}
+                disabled={savingItem || (!itemsToAdd.itemId && !measurement_value_1)}
                 onClick={() => {
-                  if (
-                    itemsToAdd.itemId ||
-                    itemsToAdd.quantity ||
-                    itemsToAdd.measurement
-                  ) {
+                  if (itemsToAdd.itemId) {
                     addItemToGrocery();
                   } else if (
                     !Boolean(itemsToAdd.measurement) &&
@@ -670,15 +622,18 @@ const GroceryPage = () => {
             </div>
           ) : (
             <MobileInputs
+              key={selectionReset}
               getItem={getItem}
               addItemToGrocery={addItemToGrocery}
-              setIsShow={setIsShow}
-              setValue={setValue}
+              setIsShow={() => isUserOnline ? setIsShow(true) : setShowLoginPrompt(true)}
+              searchValue={value}
+              selectCatalogItem={selectCatalogItem}
               itemsToAdd={itemsToAdd}
               setItemsToAdd={setItemsToAdd}
               item={item}
               measurements={measurements}
               addJsonDataToGroceryList={addJsonDataToGroceryList}
+              savingItem={savingItem}
             />
           )}
         </div>
@@ -730,8 +685,10 @@ const GroceryPage = () => {
                       <input
                         type="checkbox"
                         value="select_all"
+                        aria-label="Select all catalog items"
                         checked={selectAll}
-                        onClick={() => handleSelectAllChange()}
+                        disabled={!catalogRows.length}
+                        onChange={event => setSelectedRows(event.target.checked ? catalogRows.map(groceryRowId) : [])}
                         style={{ width: "2rem", height: "2rem" }}
                       />
                       <p style={{ marginLeft: "2rem" }}>Select All</p>
@@ -754,6 +711,7 @@ const GroceryPage = () => {
                             <td className={styles.td}>
                               <input
                                 type="checkbox"
+                                disabled
                                 style={{
                                   marginRight: "2rem",
                                   marginLeft: "1rem",
@@ -791,6 +749,7 @@ const GroceryPage = () => {
                             <td className={styles.td}>
                               <input
                                 type="checkbox"
+                                disabled
                                 style={{
                                   marginRight: "2rem",
                                   marginLeft: "1rem",
@@ -825,23 +784,10 @@ const GroceryPage = () => {
                             <td className={styles.td}>
                               <input
                                 name={element?.item?.item_name}
+                                aria-label={`Select ${element?.item?.item_name}`}
                                 value={element?.item?.item_name}
-                                checked={
-                                  selectedItem.find(
-                                    (item) =>
-                                      item.name === element?.item?.item_name
-                                  )?.selected
-                                }
-                                onChange={(e) => {
-                                  SelectItemLogic(
-                                    {
-                                      ...element?.item,
-                                      qty: element?.quantity,
-                                      element: element,
-                                    },
-                                    e.target.checked
-                                  );
-                                }}
+                                checked={selectedRows.includes(groceryRowId(element))}
+                                onChange={event => selectRow(element, event.target.checked)}
                                 type="checkbox"
                                 style={{
                                   marginRight: "2rem",
@@ -974,8 +920,8 @@ const GroceryPage = () => {
             ) : (
               <MobileTable
                 itemList={itemList}
-                addItemsToCart={addItemsToCart}
-                cartHasItem={cartHasItem}
+                selectedRows={selectedRows}
+                selectRow={selectRow}
                 deleteItemFromGrocery={deleteItemFromGrocery}
                 toggle={toggle}
                 open={open}
@@ -983,7 +929,7 @@ const GroceryPage = () => {
               />
             )}
             <div className={styles.cartBtns}>
-              <button className={styles.cartbtn1} onClick={addMultipleIToCart}>
+              <button type="button" className={styles.cartbtn1} disabled={!cartRows.length} onClick={() => setShowSuppliers(true)}>
                 Add Selection to Cart
               </button>
               <button
@@ -994,6 +940,9 @@ const GroceryPage = () => {
                 <BsArrowRight size={18} />
               </button>
             </div>
+            {showSuppliers && cartRows.length > 0 && <GroceryCartSelection rows={cartRows} onAdded={ids => {
+              setSelectedRows(selection => selection.filter(id => !ids.includes(id)));
+            }} />}
             <div className={styles.top}>
               {similar?.length ? (
                 <h5 className={styles.sugTitle}>

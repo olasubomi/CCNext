@@ -30,36 +30,15 @@ export function addItemToLocalGroceryList(
   quantity = null,
   measurement = null
 ) {
-  let items = getLocalGroceryList();
-  let message = "item added successfully";
-  items = items.map((element) => {
-    if (element?._id === id) {
-      const alreadyAdded = element?.groceryItems?.some(
-        (ele) => ele?.item?._id === item?._id
-      );
-      if (alreadyAdded) {
-        alert("Item has already been added");
-        message = "Item has already been added";
-        return element;
-      } else {
-        return {
-          ...element,
-          groceryItems: [
-            ...element.groceryItems,
-            {
-              item: item,
-              quantity,
-              measurement,
-            },
-          ],
-        };
-      }
-    } else {
-      return element;
-    }
-  });
-  localStorage.setItem("grocery-list", JSON.stringify(items));
-  return message;
+  const items = getLocalGroceryList();
+  const list = items.find(entry => entry?._id === id);
+  if (!list || !item?._id || list.groceryItems?.some(row => row?.item?._id === item._id)) return false;
+  const updated = items.map(entry => entry === list ? {
+    ...entry,
+    groceryItems: [...(entry.groceryItems || []), { item, quantity, measurement }],
+  } : entry);
+  localStorage.setItem("grocery-list", JSON.stringify(updated));
+  return true;
 }
 
 export function removeItemFromLocalGroceryList(listId, id) {

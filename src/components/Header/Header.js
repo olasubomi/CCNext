@@ -161,8 +161,8 @@ function Header(props) {
     },
     {
       name: "Cart",
-      path: "#",
-      icon: <CartIcon2 color={pathname === "#" ? "#F47900" : "#6D6D6D"} />,
+      path: "/cart",
+      icon: <CartIcon2 color={pathname === "/cart" ? "#F47900" : "#6D6D6D"} />,
     },
   ];
 

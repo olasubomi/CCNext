@@ -19,6 +19,7 @@ import axios from "../util/Api";
 import Alert from "@mui/material/Alert";
 import { toast } from "react-toastify";
 import { clear, hash } from "./utils";
+import { clearCartCache } from "../util/cartStorage";
 export const setInitUrl = (url) => {
   return {
     type: INIT_URL,
@@ -354,7 +355,7 @@ export const userSignOut = () => {
     localStorage.removeItem("x-auth-refresh-token");
     localStorage.removeItem("in");
     localStorage.removeItem("user");
-    localStorage.removeItem("cartItems");
+    clearCartCache();
     dispatch({ type: FETCH_SUCCESS });
     dispatch({ type: SIGNOUT_USER_SUCCESS });
   };
