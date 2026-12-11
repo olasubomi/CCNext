@@ -1,4 +1,4 @@
-name: Read stored staging pickup status
+name: Check the original staging pickup receipt once
 
 on:
   push:
@@ -6,6 +6,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  checks: read
 
 concurrency:
   group: chopchow-staging-pickup-sandbox
@@ -13,7 +15,7 @@ concurrency:
 
 jobs:
   observe:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-pickup-observer'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-pickup-observer' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -23,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Observe the original stored checkout and assigned supplier order
+      - name: Read the original receipt once and observe the assigned supplier order
         env:
           NODE_DEBUG: ''
           QA_GITHUB_METADATA_TOKEN: ${{ github.token }}
