@@ -40,6 +40,10 @@ function requireCheck(condition, reason) {
   if (!condition) throw new SmokeError(reason);
 }
 
+function reportCheck(message) {
+  console.log("::notice file=qa/staging-purchase-smoke.cjs,title=Staging sandbox smoke::" + message);
+}
+
 function pinnedConfig(input, env = process.env) {
   requireCheck(env.GITHUB_ACTIONS === "true" && env.GITHUB_REPOSITORY === REPO &&
     env.GITHUB_REF === RUN_BRANCH && /^[0-9]+$/.test(env.GITHUB_RUN_ID || ""), "Unexpected GitHub Actions origin.");
@@ -246,7 +250,7 @@ async function runSupplierUi(page, orderId) {
     requireCheck(response.ok() && change.id === orderId && change.status === move.status,
       "Supplier action did not update the intended test order.");
     await card.getByText(move.label, { exact: true }).waitFor();
-    console.log("Passed supplier action: " + move.status);
+    reportCheck("Passed supplier action " + move.status);
   }
 }
 
@@ -289,7 +293,7 @@ async function runPurchase(config, browser, customer, manager) {
         Array.isArray(quote.suppliers) && quote.suppliers.length === 1 && quote.suppliers[0].store === OFFER.store &&
         quote.suppliers[0].line_items?.length === 1 && quote.suppliers[0].line_items[0].item === OFFER.item &&
         /^[0-9a-f]{64}$/.test(quote.quote_hash || ""), "Staging fixture quote did not preserve supplier, quantity and price.");
-      console.log("Passed read-only staging preflight: exact deployment pins, sandbox fixture, separate verified roles and pickup quote.");
+      reportCheck("Passed read-only staging preflight with verified roles and the exact pickup quote.");
       if (!config.canPurchase) return;
 
       phase = "Save a single staging checkout";
@@ -316,7 +320,7 @@ async function runPurchase(config, browser, customer, manager) {
       requireCheck(candidate, "No new paid supplier order appeared before the customer receipt was read.");
       const verified = await read(API + CHECKOUT + saved.id, { token: customerToken });
       assertPurchase(verified, candidate.id, "AWAITING_ACCEPTANCE");
-      console.log("Passed independent Stripe webhook settlement for the exact fixture order.");
+      reportCheck("Passed independent Stripe webhook settlement for the exact fixture order.");
 
       phase = "Assigned supplier dashboard pickup";
       await runSupplierUi(managerPage, candidate.id);
@@ -330,7 +334,7 @@ async function runPurchase(config, browser, customer, manager) {
       await customerPage.getByRole("heading", { name: "Your purchase is confirmed", exact: true }).waitFor();
       await customerPage.getByText("Order " + candidate.id + " · picked up", { exact: true }).waitFor();
       await verifyDeployment(config);
-      console.log("Passed: one sandbox payment, one supplier order and confirmed customer pickup.");
+      reportCheck("Passed one sandbox payment, one supplier order and confirmed customer pickup.");
     });
   });
 }
@@ -352,7 +356,7 @@ if (require.main === module) {
   main().catch(error => {
     // Playwright and network exceptions can contain credentials, session URLs or identifiers.
     const message = error instanceof SmokeError ? error.message : "A request or browser check failed.";
-    console.error("Staging sandbox check stopped during " + phase + ". " + message);
+    console.error("::error file=qa/staging-purchase-smoke.cjs,title=Staging sandbox smoke::Stopped during " + phase + ". " + message);
     process.exitCode = 1;
   });
 }
