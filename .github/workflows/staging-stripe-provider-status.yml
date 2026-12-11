@@ -1,0 +1,32 @@
+name: Read the existing staging Stripe provider status
+
+on:
+  push:
+    branches: [qa/staging-stripe-provider-status]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/staging-stripe-provider-status'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Inspect the provider state of the original checkout
+        env:
+          NODE_DEBUG: ''
+          QA_GITHUB_METADATA_TOKEN: ${{ github.token }}
+          QA_CUSTOMER_LOGIN: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          QA_CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+        run: node qa/staging-stripe-provider-status.cjs
