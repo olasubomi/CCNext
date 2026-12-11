@@ -28,12 +28,12 @@ import { TimePicker } from "@mui/x-date-pickers/TimePicker";
 import { styled } from "@mui/material/styles";
 import Switch from "@mui/material/Switch";
 import Sidenav2 from "../../src/components/Header/sidenav2";
-import { connect, useSelector } from "react-redux";
+import { connect, useSelector, useDispatch } from "react-redux";
 import { useRouter } from "next/router";
 import { UserIcon } from "../../src/components/icons";
 import axios from "../../src/util/Api";
 import PhoneInput from "react-phone-input-2";
-import { getUser } from "../../src/actions";
+import { getUser, sendEmailOTP, verifyEmailOTP } from "../../src/actions";
 import AddIcon from "@mui/icons-material/Add";
 import _Switch from "react-switch";
 import {
@@ -104,6 +104,29 @@ const UserProfile = (props) => {
   const [passwordError, setPasswordError] = useState("");
   const [profileImageFailed, setProfileImageFailed] = useState(false);
   const { authUser } = useSelector((state) => state.Auth);
+  const dispatch = useDispatch();
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState("");
+  async function requestVerification() {
+    if (verificationBusy || !authUser?.email) return;
+    setVerificationBusy(true);
+    try {
+      const result = await dispatch(sendEmailOTP({email:authUser.email}));
+      if (result?.success) { setVerificationSent(true); setVerificationMessage("Check your email for the six-digit code."); }
+      else setVerificationMessage(result?.message || "Unable to request code.");
+    } finally { setVerificationBusy(false); }
+  }
+  async function submitVerification() {
+    if (verificationBusy || !/^\d{6}$/.test(verificationCode)) return;
+    setVerificationBusy(true);
+    try {
+      const result = await dispatch(verifyEmailOTP({email:authUser.email,otp:verificationCode}));
+      if (result?.success) { setVerificationSent(false); setVerificationCode(""); setVerificationMessage("Account verified."); }
+      else setVerificationMessage("Incorrect or expired code. Please try again or request a new code.");
+    } finally { setVerificationBusy(false); }
+  }
   const selectedUserType = useSelector(
     (state) => state.userType.selectedUserType
   );
@@ -716,6 +739,19 @@ const UserProfile = (props) => {
               <>
                 <div id='basic-information' className={styles.profile_basic_info_con}>
                   <h3>Basic Information</h3>
+                  {authUser?.email && <section aria-label="Account verification">
+                    <p>Account status: {authUser.isVerified === true ? "Verified" : "Unverified"}</p>
+                    {authUser.isVerified !== true && <>
+                      <p>Verify your registered email: {authUser.email}</p>
+                      <button type="button" disabled={verificationBusy} onClick={requestVerification}>{verificationSent ? "Resend code" : "Verify Account"}</button>
+                      {verificationSent && <div>
+                        <label htmlFor="profile-verification-code">Verification code</label>
+                        <input id="profile-verification-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={verificationCode} onChange={e=>setVerificationCode(e.target.value.replace(/\D/g,""))}/>
+                        <button type="button" disabled={verificationBusy || verificationCode.length !== 6} onClick={submitVerification}>Verify code</button>
+                      </div>}
+                    </>}
+                    <p role="status">{verificationMessage}</p>
+                  </section>}
                   <div className={styles.profile_basic_info}>
                     <div className={styles.profile_image_con}>
                       <div className={styles.profile_image}>
