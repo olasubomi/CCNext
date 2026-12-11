@@ -18,6 +18,7 @@ const ORDER_PAGE = "/dashboard/orders/orders";
 const DOC_DB_REGION = "DURHAM_NC";
 const TIMEOUT = 35_000;
 const TEST_PRICE = 630;
+const STRIPE = "https://checkout.stripe.com";
 const amountPattern = "(?:USD\\s*)?(?:US\\s*)?\\$\\s*" + (TEST_PRICE / 100).toFixed(2).replace(".", "\\.") + "(?:\\s*USD)?";
 const visibleAmount = new RegExp("^\\s*" + amountPattern + "\\s*$", "i");
 const payWithAmount = new RegExp("^Pay\\s+" + amountPattern + "$", "i");
@@ -36,6 +37,17 @@ const PRE_SUBMIT_ATTEMPTS = [
     run: "48718161654",
     head: "c2590bb0d47cc1bbe1805a2ce235feb0438418f6",
     failure: "Stopped during Stripe URL validation before opening the browser. Stripe URL rejected (unsupported-checkout-path).",
+    requiresRecoveredCheckout: true,
+  },
+  {
+    run: "48718832320",
+    head: "923931448f907660f15936a9bd3d070f18c09750",
+    failure: "Stopped during Staging deployment and sandbox fixture. Unexpected HTTP 403.",
+  },
+  {
+    run: "48719412693",
+    head: "351f3701a95f54afa49620e5be334843f06b389e",
+    failure: "Stopped during Verifying the visible Stripe test mode and amount before entering the card. A request or browser check failed.",
     requiresRecoveredCheckout: true,
   },
 ];
@@ -197,7 +209,7 @@ function sandboxLocation(value, checkpoint) {
   let url;
   try { url = new URL(value); }
   catch { rejected("unparseable-url"); }
-  if (url.origin !== "https://checkout.stripe.com") rejected("unexpected-origin");
+  if (url.origin !== STRIPE) rejected("unexpected-origin");
   if (url.username || url.password) rejected("embedded-credentials");
   let location;
   try { location = decodeURIComponent(url.pathname + url.search + url.hash); }
@@ -210,15 +222,43 @@ function sandboxLocation(value, checkpoint) {
   }
   return url;
 }
+
+function verifiedSandboxPayment(payment) {
+  requireCheck(payment?.sandbox === true && payment.amount_total === TEST_PRICE && payment.currency === "usd",
+    "The provider-verified sandbox, amount or currency attestation is missing or mismatched.");
+  return sandboxLocation(payment.url, "initial response");
+}
+
 function stripeHost(url) {
   return url.protocol === "https:" && !url.port && !url.username && !url.password && stripeHosts.has(url.hostname);
 }
 
+function navigationFrameClass(request, page) {
+  if (!request.isNavigationRequest()) return "not_navigation";
+  try {
+    const frame = request.frame();
+    const main = page.mainFrame();
+    if (frame === main) return "main_frame";
+    if (frame) {
+      let ancestor = frame;
+      while (ancestor.parentFrame()) ancestor = ancestor.parentFrame();
+      return ancestor === main ? "child_frame" : "other_page";
+    }
+  } catch { /* The first navigation request can appear before its frame is available. */ }
+  const hint = request.headers()?.["sec-fetch-dest"];
+  if (["iframe", "frame"].includes(hint)) return "child_header_only";
+  return hint === "document" ? "main_header_only" : "unknown_navigation";
+}
+
+function allowStripeRoute(url, frameClass) {
+  return stripeHost(url) && (["not_navigation", "child_frame", "child_header_only"].includes(frameClass) || url.origin === STRIPE);
+}
+
 async function verifyVisibleStripeFixture(page, checkpoint) {
-  const expectedOrigin = "https://checkout.stripe.com";
   sandboxLocation(page.url(), checkpoint);
-  const badge = page.getByText(/^(test mode|sandbox)$/i).filter({ visible: true }).first();
-  await badge.waitFor({ state: "visible" });
+  const challenge = page.getByText(/\b(?:captcha|verify (?:that )?you are human|verify to continue|checking your browser)\b/i)
+    .or(page.locator("iframe[title*='captcha' i], iframe[title*='challenge' i]")).filter({ visible: true }).first();
+  requireCheck(!await challenge.isVisible(), "A provider verification challenge requires manual review.");
   const paymentButton = page.getByRole("button", { name: payWithAmount });
   const totalByLabel = page.getByText(labelledTotal);
   const totalRow = page.getByText(/^Total(?: due| to pay)?$/i).locator("..").getByText(visibleAmount);
@@ -226,16 +266,32 @@ async function verifyVisibleStripeFixture(page, checkpoint) {
     .filter({ hasText: visibleAmount });
   const amount = paymentButton.or(totalByLabel).or(totalRow).or(namedTotal).filter({ visible: true }).first();
   await amount.waitFor({ state: "visible" });
-  requireCheck(new URL(page.url()).origin === expectedOrigin && await badge.isVisible() && await amount.isVisible(),
-    "Stripe test mode, origin or amount changed during the fixture check.");
+  requireCheck(new URL(page.url()).origin === STRIPE && await amount.isVisible() && !await challenge.isVisible(),
+    "Stripe origin, expected amount or challenge status changed during the fixture check.");
   sandboxLocation(page.url());
-  reportCheck("Verified the visible Stripe sandbox badge and expected USD $6.30 at " + checkpoint + ".");
+  reportCheck("Verified the official Stripe origin and visible USD $6.30 at " + checkpoint + ".");
+}
+
+async function uniquePayControl(page) {
+  const visible = page.getByRole("button", { name: payControl }).filter({ visible: true });
+  await visible.first().waitFor({ state: "visible" });
+  const priced = visible.and(page.getByRole("button", { name: payWithAmount }));
+  if (await priced.count() === 1) return priced;
+  const marked = visible.and(page.locator("button.SubmitButton, button[data-testid='hosted-payment-submit-button'], button[data-testid='checkout-payment-submit-button']"));
+  if (await marked.count() === 1) return marked;
+  const native = visible.and(page.locator("button[type='submit']"));
+  if (await native.count() === 1) return native;
+  requireCheck(await visible.count() === 1, "A single unambiguous Stripe Pay control was unavailable.");
+  return visible;
 }
 
 async function findStripeField(page, selector, required) {
   const until = Date.now() + (required ? 20_000 : 700);
   do {
     for (const frame of page.frames()) {
+      let frameUrl;
+      try { frameUrl = new URL(frame.url()); } catch { continue; }
+      if (!stripeHost(frameUrl) || (frame === page.mainFrame() && frameUrl.origin !== STRIPE)) continue;
       const field = frame.locator(selector).first();
       if (await field.isVisible()) return field;
     }
@@ -245,51 +301,56 @@ async function findStripeField(page, selector, required) {
   return null;
 }
 
-async function runStripe(browser, hostedUrl, receiptId) {
-  phase = "Stripe URL validation before opening the browser";
-  const url = sandboxLocation(hostedUrl, "initial response");
+async function runStripe(browser, payment, receiptId) {
+  phase = "Verify provider sandbox attestation before opening the browser";
+  const url = verifiedSandboxPayment(payment);
+  reportCheck("Verified the open provider sandbox session attests to USD $6.30.");
   requireCheck(ID.test(receiptId), "Invalid staging checkout reference.");
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
   let returned = false;
+  let submitting = false;
   const stageReceipt = destination => destination.origin === FRONTEND &&
     destination.pathname === "/checkout" && destination.searchParams.get("purchase") === receiptId;
   const pauseReceipt = route => {
-    returned = true;
+    if (submitting) returned = true;
     return route.fulfill({ status: 200, body: "Staging sandbox return recorded. Customer receipt has not been requested." });
   };
   try {
     await context.routeWebSocket(/.*/, socket => socket.close());
+    const page = await context.newPage();
     await context.route("**/*", async route => {
       const request = route.request();
-      const requestedUrl = new URL(request.url());
-      if (stageReceipt(requestedUrl) && request.isNavigationRequest()) return pauseReceipt(route);
-      if (!stripeHost(requestedUrl)) return route.abort();
-      const mainNavigation = request.isNavigationRequest() && !["iframe", "frame"].includes(request.headers()["sec-fetch-dest"]);
-      if (mainNavigation && requestedUrl.origin !== "https://checkout.stripe.com") return route.abort();
       let response;
       try {
+        const requestedUrl = new URL(request.url());
+        const frameClass = navigationFrameClass(request, page);
+        if (stageReceipt(requestedUrl) && request.isNavigationRequest()) return await pauseReceipt(route);
+        if (!allowStripeRoute(requestedUrl, frameClass)) return await route.abort();
+        const nonRead = !["GET", "HEAD", "OPTIONS"].includes(request.method());
+        if (!submitting && nonRead && /\/(?:confirm|capture|submit|complete)(?:\/|$)/i.test(requestedUrl.pathname)) {
+          return await route.abort();
+        }
         response = await route.fetch({ maxRedirects: 0, timeout: TIMEOUT });
         const redirect = response.status() >= 300 && response.status() < 400 && response.headers().location;
         if (redirect) {
           const destination = new URL(redirect, requestedUrl);
-          if (stageReceipt(destination) && request.isNavigationRequest()) return pauseReceipt(route);
-          if (!stripeHost(destination) || (mainNavigation && destination.origin !== "https://checkout.stripe.com")) return route.abort();
+          if (stageReceipt(destination) && request.isNavigationRequest()) return await pauseReceipt(route);
+          if (!allowStripeRoute(destination, frameClass)) return await route.abort();
         }
         await route.fulfill({ response });
       } catch {
-        await route.abort();
+        await route.abort().catch(() => {});
       } finally {
-        await response?.dispose();
+        await response?.dispose().catch(() => {});
       }
     });
-    const page = await context.newPage();
     page.setDefaultTimeout(TIMEOUT);
     phase = "Opening Stripe before payment submission";
     const result = await page.goto(url.href, { waitUntil: "domcontentloaded" });
     phase = "Stripe URL validation after navigation and before payment submission";
     sandboxLocation(page.url(), "after navigation");
     requireCheck(result?.ok(), "Stripe sandbox page did not load.");
-    phase = "Verifying the visible Stripe test mode and amount before entering the card";
+    phase = "Verifying official Stripe page and visible amount before entering the card";
     await verifyVisibleStripeFixture(page, "before card entry");
     phase = "Entering the Stripe sandbox card before payment submission";
     const numberSelector = "input#cardNumber, input[name=cardnumber], input[autocomplete=cc-number]";
@@ -312,10 +373,12 @@ async function runStripe(browser, hostedUrl, receiptId) {
     if (country) await country.selectOption("US");
     const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
     if (postcode) await postcode.fill("27701");
-    phase = "Verifying Stripe origin, visible test mode and amount immediately before payment submission";
+    phase = "Selecting a single Stripe Pay control before payment submission";
+    const submit = await uniquePayControl(page);
+    phase = "Verifying Stripe origin and visible amount immediately before payment submission";
     await verifyVisibleStripeFixture(page, "before submission");
-    const submit = page.getByRole("button", { name: payControl }).filter({ visible: true });
     phase = "Stripe sandbox payment submission attempted";
+    submitting = true;
     await submit.click();
     reportCheck("The Stripe sandbox submit control was clicked.");
     const until = Date.now() + 60_000;
@@ -400,9 +463,9 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
   phase = "Staging deployment and sandbox fixture";
   await verifyDeployment(config, metadataToken);
   if (config.resumeRunId) {
-    phase = "Verifying both prior sandbox runs failed before submitting payment";
+    phase = "Verifying prior sandbox runs failed before submitting payment";
     await Promise.all(PRE_SUBMIT_ATTEMPTS.map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
-    reportCheck("Verified both earlier attempts stopped before submitting payment and the previous recovery matched the original checkout.");
+    reportCheck("Verified earlier attempts stopped before submitting payment and the previous recovery matched the original checkout.");
   }
   phase = "Admin purchasing assignment and supplier queue";
   await withAccount(browser, manager, async (managerToken, managerPage) => {
@@ -457,7 +520,7 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
         requireCheck(receipt.status !== "PAYMENT_VERIFIED", "The existing provider session is already paid. No second submission was attempted.");
         requireCheck(false, "The provider did not return an open existing sandbox session. No submission was attempted.");
       }
-      await runStripe(browser, payment.url, saved.id);
+      await runStripe(browser, payment, saved.id);
 
       phase = "Webhook-driven supplier order before the customer receipt";
       let candidate;
@@ -519,4 +582,7 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase };
+module.exports = {
+  pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
+  verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
+};
