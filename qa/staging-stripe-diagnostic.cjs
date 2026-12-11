@@ -60,12 +60,40 @@ function inspectDocument() {
     expired: /\b(?:checkout session expired|this session has expired|payment link has expired|link expired|checkout has expired)\b/i.test(bodyText),
     error: /\b(?:something went wrong|unable to load|an unexpected error|payment link is inactive|no longer active)\b/i.test(bodyText),
     visibleAlert: [...document.querySelectorAll("[role=alert]")].filter(visible).length,
+    visibleForm: [...document.querySelectorAll("form")].filter(visible).length,
+    runtimeScripts: document.scripts?.length || 0,
+    visibleText: bodyText.trim().length > 0,
+    documentReady: document.readyState === "complete",
   };
 }
 
 function isExistingPageInit(url, method) {
   return method === "POST" && url.hostname === "api.stripe.com" &&
     /^\/v1\/payment_pages\/[a-zA-Z0-9_-]+\/init\/?$/.test(url.pathname);
+}
+
+function trafficClass(url, verb, type) {
+  const method = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(verb) ? verb : "OTHER";
+  const resource = ["document", "script", "stylesheet", "image", "font", "xhr", "fetch", "ping"].includes(type) ? type : "other";
+  const host = url.hostname;
+  const hostClass = host === "checkout.stripe.com" ? "stripe_checkout"
+    : host === "api.stripe.com" ? "stripe_api"
+    : /(?:^|\.)(?:stripeassets\.com|stripecdn\.com)$/.test(host) ? "stripe_static"
+    : /^(?:m|q|r)\.stripe\.(?:com|network)$/.test(host) ? "stripe_telemetry"
+    : /(?:^|\.)(?:stripe\.com|stripe\.network)$/.test(host) ? "stripe_service"
+    : /(?:^|\.)(?:hcaptcha\.com|recaptcha\.net)$/.test(host) ? "challenge_service"
+    : /(?:^|\.)link\.com$/.test(host) ? "link_service"
+    : "other_external";
+  const path = url.pathname;
+  const pathClass = /\/(?:confirm|submit|capture)(?:\/|$)/i.test(path) ? "payment_action"
+    : isExistingPageInit(url, method) ? "known_page_init"
+    : /\/(?:payment[_-]pages|elements[_-]sessions|checkout[_-]sessions)(?:\/|$)/i.test(path) ? "checkout_api_family"
+    : /\/(?:init|bootstrap|config)(?:\/|$)/i.test(path) ? "initialization_family"
+    : resource === "document" ? "document"
+    : /^(script|stylesheet|image|font)$/.test(resource) ? "asset"
+    : /^(?:stripe_telemetry)$/.test(hostClass) || resource === "ping" ? "telemetry"
+    : "other";
+  return { hostClass, pathClass, method, resource };
 }
 
 async function inspectExistingPage(browser, hostedUrl) {
@@ -75,6 +103,14 @@ async function inspectExistingPage(browser, hostedUrl) {
   let blockedProviderMutation = 0;
   let blockedChallengeOrigin = 0;
   let providerInit = 0;
+  let pageErrors = 0;
+  let consoleErrors = 0;
+  const buckets = new Map();
+  function countTraffic(request, reason) {
+    const c = trafficClass(new URL(request.url()), request.method(), request.resourceType());
+    const key = [reason, c.hostClass, c.pathClass, c.method, c.resource].join("/");
+    buckets.set(key, (buckets.get(key) || 0) + 1);
+  }
   try {
     await context.routeWebSocket(/.*/, socket => socket.close());
     await context.route("**/*", async route => {
@@ -88,11 +124,13 @@ async function inspectExistingPage(browser, hostedUrl) {
         if (!stripeHost(target) || (mainNavigation && target.origin !== STRIPE)) {
           blockedExternal++;
           if (/captcha|challenge/i.test(target.hostname)) blockedChallengeOrigin++;
+          countTraffic(request, "blocked_origin");
           return await route.abort();
         }
         if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
           if (mainNavigation || !isExistingPageInit(target, method)) {
             blockedProviderMutation++;
+            countTraffic(request, "blocked_non_read");
             return await route.abort();
           }
           providerInit++;
@@ -103,11 +141,18 @@ async function inspectExistingPage(browser, hostedUrl) {
           const destination = new URL(redirect, target);
           if (!stripeHost(destination) || (mainNavigation && destination.origin !== STRIPE) || method === "POST") {
             blockedExternal++;
+            countTraffic(request, "blocked_redirect");
             return await route.abort();
           }
         }
+        const status = response.status();
+        const result = status === 403 ? "forwarded_forbidden" : status === 429 ? "forwarded_rate_limited"
+          : status >= 500 ? "forwarded_5xx" : status >= 400 ? "forwarded_other_4xx"
+          : status >= 300 ? "forwarded_3xx" : "forwarded_ok";
+        countTraffic(request, result);
         await route.fulfill({ response });
       } catch {
+        try { countTraffic(request, "request_error"); } catch { /* The request shape could not be classified. */ }
         await route.abort().catch(() => {});
       } finally {
         await response?.dispose().catch(() => {});
@@ -115,12 +160,18 @@ async function inspectExistingPage(browser, hostedUrl) {
     });
 
     const page = await context.newPage();
+    page.on("pageerror", () => { pageErrors++; });
+    page.on("console", event => { if (event.type() === "error") consoleErrors++; });
     let load = "unavailable";
+    let documentStatus = 0;
+    let documentHtml = false;
     try {
       const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 25_000 });
       load = response?.ok() ? "ok" : response ? "http-error" : "no-document";
+      documentStatus = response?.status() || 0;
+      documentHtml = /(?:^|;)\s*text\/html(?:;|$)/i.test(response?.headers()?.["content-type"] || "");
     } catch { load = "navigation-error"; }
-    await delay(8_000);
+    await delay(15_000);
     const officialMainOrigin = (() => {
       try { return new URL(page.url()).origin === STRIPE; } catch { return false; }
     })();
@@ -148,6 +199,9 @@ async function inspectExistingPage(browser, hostedUrl) {
     const total = key => visibleFrames.reduce((sum, frame) => sum + frame[key], 0);
     report({
       browser_load: load, stripe_origin: officialMainOrigin,
+      document_http: documentStatus, html_document: documentHtml, visible_document_text: any("visibleText"),
+      complete_document: any("documentReady"), runtime_scripts: total("runtimeScripts"),
+      visible_forms: total("visibleForm"), browser_page_errors: pageErrors, browser_console_errors: consoleErrors,
       exact_test_badge: any("exactBadge"), semantic_test_badge: any("semanticBadge"),
       major_exact_dollars: any("exactDollars"), major_iso_amount: any("isoAmount"),
       major_alternate_decimal: any("alternateDecimal"), named_exact_total: any("namedExactTotal"),
@@ -159,6 +213,10 @@ async function inspectExistingPage(browser, hostedUrl) {
       blocked_external_requests: blockedExternal, blocked_challenge_requests: blockedChallengeOrigin,
       blocked_provider_posts: blockedProviderMutation, approved_provider_init_posts: providerInit,
     });
+    const priority = key => Number(!key.startsWith("forwarded_ok/"));
+    const observed = [...buckets.entries()].sort((left, right) => priority(right[0]) - priority(left[0]) || right[1] - left[1]);
+    for (const [group, count] of observed.slice(0, 24)) report({ traffic_group: group, count });
+    report({ unreported_traffic_groups: Math.max(0, observed.length - 24) });
   } finally {
     await context.close();
   }
@@ -218,4 +276,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { isExistingPageInit, inspectDocument, inspectExistingPage };
+module.exports = { isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass };
