@@ -9,6 +9,11 @@ const {
 
 const STRIPE = "https://checkout.stripe.com";
 const PINNED_BACKEND = "f8ba1f151ff02b7601316189b8c8ce2beb98ad1e";
+const knownVerificationAssetHosts = new Set([
+  "hcaptcha.com", "www.hcaptcha.com", "js.hcaptcha.com", "newassets.hcaptcha.com", "assets.hcaptcha.com",
+  "api.hcaptcha.com", "imgs.hcaptcha.com", "static.hcaptcha.com", "cdn.hcaptcha.com",
+  "hcaptcha.net", "js.hcaptcha.net", "newassets.hcaptcha.net", "api.hcaptcha.net",
+]);
 const priorAttempts = [...PRE_SUBMIT_ATTEMPTS, {
   run: "48718832320", head: "923931448f907660f15936a9bd3d070f18c09750",
   failure: "Stopped during Staging deployment and sandbox fixture. Unexpected HTTP 403.",
@@ -305,7 +310,9 @@ async function inspectExistingPage(browser, hostedUrl) {
           const dependency = verificationDependency(target);
           if (dependency) {
             blockedChallengeOrigin++;
-            blockedVerification.add(dependency);
+            const asset = knownVerificationAssetHosts.has(target.hostname) ? target.hostname : dependency + "_other";
+            const type = ["script", "document", "fetch", "xhr", "image"].includes(request.resourceType()) ? request.resourceType() : "other";
+            blockedVerification.add(asset + "/" + (["GET", "HEAD", "POST"].includes(method) ? method : "other") + "/" + type);
           }
           countTraffic(request, "blocked_origin", frameClass);
           return await route.abort();
@@ -406,7 +413,7 @@ async function inspectExistingPage(browser, hostedUrl) {
       blocked_provider_posts: blockedProviderMutation, approved_provider_init_posts: providerInit,
       approved_provider_child_reads: extraChildReads,
     });
-    report({ blocked_verification_dependency: [...blockedVerification].join(",") || "none" });
+    report({ blocked_verification_dependency: [...blockedVerification].slice(0, 8).join(",") || "none" });
     const controls = [...payControlGroups.entries()].map(([group, count]) => ({ ...JSON.parse(group), count }));
     const priorityControl = control => control.submit_class || control.type === "submit" ||
       [control.visible_name, control.aria_name, control.labelled_name, control.title_name]
