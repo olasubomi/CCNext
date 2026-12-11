@@ -4,7 +4,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { API, readAccounts } = require("./staging-login.cjs");
 const {
   backendRef, read, verifyPreSubmitFailure, onAccountApi, stripeHost, sandboxLocation, validateSample,
-  RECOVERY_RUN, PRE_SUBMIT_ATTEMPTS, PURCHASE, OFFER, TEST_PRICE,
+  RECOVERY_RUN, PRE_SUBMIT_ATTEMPTS, PURCHASE, OFFER, TEST_PRICE, FIXTURES,
 } = require("./staging-purchase-smoke.cjs");
 
 const STRIPE = "https://checkout.stripe.com";
@@ -22,6 +22,69 @@ function requireCheck(condition) {
 function report(fields) {
   const values = Object.entries(fields).map(([key, value]) => key + "=" + value).join(" ");
   console.log("::notice file=qa/staging-stripe-diagnostic.cjs,title=Staging Stripe diagnostic::" + values);
+}
+
+function transportFailure(error) {
+  const code = error?.cause?.code || error?.code;
+  if (["AbortError", "TimeoutError"].includes(error?.name) ||
+    ["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(code)) return "timeout";
+  if (["ECONNRESET", "EPIPE", "ECONNREFUSED", "EAI_AGAIN", "UND_ERR_SOCKET"].includes(code)) return "connection_interrupted";
+  return "other_transport_failure";
+}
+
+function sampleFacts(sample) {
+  const object = !!sample && typeof sample === "object" && !Array.isArray(sample);
+  const items = Array.isArray(sample?.items) ? sample.items : [];
+  return {
+    sample_object: object,
+    sample_sandbox_flag_present: object && Object.hasOwn(sample, "payment_configured"),
+    sample_sandbox_configured: object && sample.payment_configured === true,
+    sample_region_matches: object && sample.region === PURCHASE.region,
+    sample_fixture_count_matches: items.length === FIXTURES.length,
+    sample_fixture_pairs_match: FIXTURES.every(fixture => items.some(row => row &&
+      row.item === fixture.item && row.store === fixture.store && row.name === fixture.name && row.quantity === 1)),
+  };
+}
+
+async function readStagingSample({ request = fetch, pause = delay } = {}) {
+  const sampleUrl = API + "/api/order/checkout/sample";
+  const transientStatuses = new Set([408, 425, 429, 500, 502, 503, 504]);
+  for (const attempt of [1, 2]) {
+    let response;
+    let stage = "transport";
+    try {
+      response = await request(sampleUrl, {
+        method: "GET", headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(22_000),
+      });
+      stage = "response";
+      if (!response.ok || response.redirected) {
+        const retryAfter = response.headers.get("retry-after");
+        const afterMs = !retryAfter ? 0 : /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+        const retry = attempt === 1 && !response.redirected && transientStatuses.has(response.status) &&
+          Number.isFinite(afterMs) && afterMs <= 3_000;
+        report({ sample_attempt: attempt, sample_http: response.status, sample_redirected: response.redirected, sample_retry: retry });
+        await response.body?.cancel().catch(() => {});
+        requireCheck(retry);
+        await pause(Math.max(1_500, afterMs));
+        continue;
+      }
+      stage = "body";
+      const sample = await response.json();
+      stage = "schema";
+      const facts = sampleFacts(sample);
+      report({ sample_attempt: attempt, sample_http: response.status, sample_json: true, ...facts });
+      requireCheck(Object.values(facts).every(Boolean));
+      validateSample(sample);
+      return sample;
+    } catch (error) {
+      if (stage === "response" || stage === "schema") throw error;
+      const failure = stage === "body" && error instanceof SyntaxError ? "invalid_json" : transportFailure(error);
+      const retry = attempt === 1 && ["timeout", "connection_interrupted"].includes(failure);
+      report({ sample_attempt: attempt, sample_http: response?.status || 0, sample_failure: failure, sample_retry: retry });
+      requireCheck(retry);
+      await pause(1_500);
+    }
+  }
 }
 
 function inspectDocument() {
@@ -233,7 +296,7 @@ async function main() {
   phase = "prior-pre-card-failures";
   await Promise.all([...PRE_SUBMIT_ATTEMPTS, LATEST_PRE_CARD_ATTEMPT].map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
   phase = "staging-sandbox-configuration";
-  validateSample(await read(API + "/api/order/checkout/sample", { dependency: "Staging sandbox sample" }));
+  await readStagingSample();
   phase = "verified-customer";
   await onAccountApi(null, customer, async token => {
     phase = "exact-pickup-quote";
@@ -276,4 +339,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass };
+module.exports = { isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass, readStagingSample };
