@@ -37,7 +37,7 @@ function readAccounts() {
   });
 }
 
-async function countStores(path, field, token) {
+async function readStoreData(path, token) {
   try {
     const response = await fetch(API + path, {
       method: "GET",
@@ -45,22 +45,44 @@ async function countStores(path, field, token) {
       redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT),
     });
-    if (response.status === 401 || response.status === 403) return "Access denied";
-    if (!response.ok) return "Read error";
-    const body = await response.json();
-    return Array.isArray(body?.[field]) ? String(body[field].length) : "Read error";
+    if (response.status === 401 || response.status === 403) return { result: "Access denied" };
+    if (!response.ok) return { result: "Read error" };
+    return { result: "Available", body: await response.json() };
   } catch {
-    return "Read error";
+    return { result: "Read error" };
   }
+}
+
+function countStores(response, field) {
+  if (response.result !== "Available") return response.result;
+  return Array.isArray(response.body?.[field]) ? String(response.body[field].length) : "Read error";
 }
 
 async function readStoreScope({ user, token }) {
   const id = user?._id;
-  // Check only the signed-in account's listing, never a caller-supplied account.
-  const existing = typeof id === "string" && /^[a-f0-9]{24}$/i.test(id)
-    ? countStores("/api/stores/user/" + id, "data", token)
-    : "Read error";
-  return Promise.all([existing, countStores("/api/stores/inventory-v2/managed-stores", "stores", token)]);
+  const [existing, purchasing, moderation] = await Promise.all([
+    typeof id === "string" && /^[a-f0-9]{24}$/i.test(id)
+      ? readStoreData("/api/stores/user/" + id, token)
+      : { result: "Read error" },
+    readStoreData("/api/stores/inventory-v2/managed-stores", token),
+    readStoreData("/api/stores/moderation/list/1", token),
+  ]);
+  const storeCount = countStores(existing, "data");
+  let details = storeCount;
+  if (storeCount === "0") details = "No assigned storefront";
+  if (Number(storeCount) > 0) {
+    const storeId = existing.body.data[0]?._id;
+    details = "Read error";
+    if (typeof storeId === "string" && /^[a-f0-9]{24}$/i.test(storeId)) {
+      const managed = await readStoreData("/api/stores/manage/" + storeId, token);
+      const data = managed.body?.data;
+      if (managed.result !== "Available") details = managed.result;
+      else if (data?.supplier?._id === storeId && data.access?.canEditProfile === true) details = "Available";
+    }
+  }
+  const moderationAccess = moderation.result === "Available" && !Array.isArray(moderation.body?.data?.products)
+    ? "Read error" : moderation.result;
+  return [storeCount, countStores(purchasing, "stores"), details, moderationAccess];
 }
 
 async function responseResult(response, page, onVerified) {
@@ -175,7 +197,7 @@ async function run() {
   try {
     for (const account of accounts) {
       let result;
-      let storeScope = ["Not run", "Not run"];
+      let storeScope = ["Not run", "Not run", "Not run", "Not run"];
       const onVerified = auditStores ? async session => { storeScope = await readStoreScope(session); } : undefined;
       if (account.login && account.password) {
         try {
@@ -191,14 +213,14 @@ async function run() {
       if (process.env.GITHUB_ACTIONS === "true") {
         console.log(`::notice file=qa/staging-login.cjs,title=Staging QA login - ${account.name}::${result}`);
         if (auditStores) {
-          console.log(`::notice file=qa/staging-login.cjs,title=Staging store access - ${account.name}::Existing storefronts: ${storeScope[0]}. Purchasing assignments: ${storeScope[1]}.`);
+          console.log(`::notice file=qa/staging-login.cjs,title=Staging store access - ${account.name}::Existing storefronts: ${storeScope[0]}. Purchasing assignments: ${storeScope[1]}. Storefront details: ${storeScope[2]}. Moderation: ${storeScope[3]}.`);
         }
       } else {
         console.log(`QA_LOGIN_RESULT | ${account.name} | ${result}`);
       }
     }
     if (process.env.GITHUB_STEP_SUMMARY) {
-      const columns = ["Account", "Login result", ...(auditStores ? ["Existing storefronts", "Purchasing assignments"] : [])];
+      const columns = ["Account", "Login result", ...(auditStores ? ["Existing storefronts", "Purchasing assignments", "Storefront details", "Moderation"] : [])];
       const tableRow = cells => `| ${cells.join(" | ")} |`;
       const table = ["## Staging QA login", "", tableRow(columns), tableRow(columns.map(() => "---")), ...rows.map(tableRow)];
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, table.join("\n") + "\n");
