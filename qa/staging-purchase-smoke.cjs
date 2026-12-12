@@ -339,6 +339,9 @@ async function typeStripeField(field, value) {
   await field.press("Backspace");
   await field.pressSequentially(value, { delay: 40 });
   await field.press("Tab");
+  const matches = await field.evaluate((control, expected) =>
+    control.value.replace(/[\s/]/g, "") === expected.replace(/[\s/]/g, ""), value);
+  requireCheck(matches, "Hosted field did not retain its expected test input.");
 }
 
 async function verifyStripeInputValidity(fields, submit) {
@@ -472,18 +475,24 @@ async function runStripe(browser, payment, receiptId) {
       const option = page.getByRole("button", { name: /^Card$/i, exact: true }).first();
       if (await option.isVisible()) await option.click();
     }
+    phase = "Test email entry";
     const emailField = await findStripeField(page, "input#email, input[type=email]", false);
     if (emailField) await typeStripeField(emailField, "chopchow-staging@example.com");
+    phase = "Test card number entry";
     const number = maybeCard || await findStripeField(page, stripeCardNumber, true);
     await typeStripeField(number, "4242424242424242");
+    phase = "Test expiry entry";
     const expiry = await findStripeField(page, "input#cardExpiry, input[name=exp-date], input[autocomplete=cc-exp]", true);
     await typeStripeField(expiry, "1234");
+    phase = "Test security code entry";
     const securityCode = await findStripeField(page, "input#cardCvc, input[name=cvc], input[autocomplete=cc-csc]", true);
     await typeStripeField(securityCode, "123");
+    phase = "Test billing name entry";
     const name = await findStripeField(page, "input#billingName, input#cardholderName, input[autocomplete=cc-name]", false);
     if (name) await typeStripeField(name, "Chop Chow Staging QA");
     const country = await findStripeField(page, "select#billingCountry, select[name=billingCountry]", false);
     if (country) await country.selectOption("US");
+    phase = "Test postal code entry";
     const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
     if (postcode) await typeStripeField(postcode, "27701");
     phase = "Selecting a single Stripe Pay control before payment submission";
@@ -513,6 +522,11 @@ async function runStripe(browser, payment, receiptId) {
       const flags = await submit.evaluate(button => ({
         click: button.__qaEvents?.click === true, submit: button.__qaEvents?.submit === true,
         invalid: button.__qaEvents?.invalid === true, disabled: button.disabled === true,
+        categories: ["email","phone","postal","zip","name","address","country","required","incomplete","invalid","expired","expiry","expiration","security code","cvc","number","declined","unsupported","blocked","test mode","captcha","verification","missing","payment method","unable","incorrect","enter","agree","terms","select","provide","valid","fill"].filter(word =>
+          [...document.querySelectorAll('[role=alert],[aria-invalid=true], [class*=Error], [class*=error]')].some(el =>
+            el.getClientRects().length && [el.id,el.getAttribute("name"),el.innerText,el.getAttribute("aria-label")].join(" ").toLowerCase().includes(word))),
+        emptyFields: ["email","name","tel","postal","address","country","expiry","card","cvc","phone"].filter(word =>
+          [...button.form.elements].some(el => el.getClientRects().length && !el.value && [el.id,el.name,el.autocomplete].join(" ").toLowerCase().includes(word))),
         alert: [...document.querySelectorAll('[role=alert],[aria-invalid=true]')].some(el => el.getClientRects().length > 0),
         verification: /verify you are human|verification failed|security check/i.test(document.body.innerText),
         retry: /try again|something went wrong|unexpected error/i.test(document.body.innerText),
