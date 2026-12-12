@@ -511,7 +511,7 @@ async function runStripe(browser, payment, receiptId) {
       await delay(600);
     }
     const phone = visibleInput('input[autocomplete~="tel"],input[id*="phone" i],input[name*="phone" i],input[placeholder*="phone" i]');
-    if (await phone.count()) {
+    if (await phone.count() && !(await remember.count() === 1 && !await remember.isChecked())) {
       requireCheck(await phone.count() === 1 && await phone.evaluate(el =>
         !/link|remember|save/i.test([el.name,el.id,el.getAttribute("aria-label")].join(" ")) &&
         !el.closest('[class*="LinkSignup"],[class*="LinkEnrollment"],[class*="RememberMe"]')),
