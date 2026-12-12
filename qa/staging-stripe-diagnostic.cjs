@@ -318,7 +318,9 @@ async function inspectExistingPage(browser, hostedUrl) {
   const blockedVerification = new Set();
   function countTraffic(request, reason, frameClass) {
     const c = trafficClass(new URL(request.url()), request.method(), request.resourceType());
-    const key = [reason, c.hostClass, c.pathClass, c.method, c.resource, frameClass].join("/");
+    const hostname = new URL(request.url()).hostname;
+    const service = /^([a-z][a-z0-9-]{0,25}\.){1,2}stripe\.(com|network)$/.test(hostname) ? hostname : c.hostClass;
+    const key = [reason, service, c.pathClass, c.method, c.resource, frameClass].join("/");
     buckets.set(key, (buckets.get(key) || 0) + 1);
   }
   try {
