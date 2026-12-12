@@ -324,7 +324,7 @@ async function findStripeField(page, selector, required) {
       let frameUrl;
       try { frameUrl = new URL(frame.url()); } catch { continue; }
       if (!stripeHost(frameUrl) || (frame === page.mainFrame() && frameUrl.origin !== STRIPE)) continue;
-      const field = frame.locator(selector).first();
+      const field = frame.locator(selector).filter({visible:true}).first();
       if (await field.isVisible()) return field;
     }
     await delay(180);
@@ -475,11 +475,14 @@ async function runStripe(browser, payment, receiptId) {
       const option = page.getByRole("button", { name: /^Card$/i, exact: true }).first();
       if (await option.isVisible()) await option.click();
     }
-    phase = "Test email entry";
-    const emailField = await findStripeField(page, "input#email, input[type=email]", false);
-    if (emailField) await typeStripeField(emailField, "chopchow-staging@example.com");
-    phase = "Test card number entry";
     const number = maybeCard || await findStripeField(page, stripeCardNumber, true);
+    const form = number.locator("xpath=ancestor::form[1]");
+    const visibleInput = selector => form.locator(selector).filter({visible:true});
+    phase = "Test email entry";
+    const emailField = visibleInput('input[type=email],input[autocomplete~="email"],input[id*="email" i],input[name*="email" i],input[placeholder*="email" i]');
+    await emailField.waitFor({state:"visible",timeout:8000});
+    await typeStripeField(emailField, "chopchow-staging@example.com");
+    phase = "Test card number entry";
     await typeStripeField(number, "4242424242424242");
     phase = "Test expiry entry";
     const expiry = await findStripeField(page, "input#cardExpiry, input[name=exp-date], input[autocomplete=cc-exp]", true);
@@ -493,8 +496,12 @@ async function runStripe(browser, payment, receiptId) {
     const country = await findStripeField(page, "select#billingCountry, select[name=billingCountry]", false);
     if (country) await country.selectOption("US");
     phase = "Test postal code entry";
-    const postcode = await findStripeField(page, "input#billingPostalCode, input[name=postal], input[autocomplete=postal-code]", false);
-    if (postcode) await typeStripeField(postcode, "27701");
+    const postcode = visibleInput('input[id*="postal" i],input[name*="postal" i],input[autocomplete~="postal-code"],input[placeholder*="zip" i],input[name*="zip" i]');
+    await postcode.waitFor({state:"visible",timeout:8000});
+    await typeStripeField(postcode, "27701");
+    requireCheck(await emailField.inputValue() === "chopchow-staging@example.com" && await postcode.inputValue() === "27701",
+      "Test email or ZIP was cleared before submission.");
+    reportCheck("Verified visible test email and ZIP in the card form.");
     phase = "Selecting a single Stripe Pay control before payment submission";
     const submit = await uniquePayControl(number);
     phase = "Verifying native Stripe field validity before payment submission";
