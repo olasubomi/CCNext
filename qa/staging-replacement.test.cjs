@@ -43,3 +43,14 @@ test("verification is confined to the hosted widget in its trusted frame", () =>
   assert.ok(allowHcaptchaRead(new URL(widget.url()),nav,page));
   assert.ok(!allowHcaptchaRead(new URL(widget.url()),{...nav, frame: () => main},page));
 });
+test("only the hosted cookie fetch is permitted", () => {
+  const {checkoutCookieRead} = require("./staging-purchase-smoke.cjs");
+  const frame = {url: () => "https://checkout.stripe.com/test"};
+  const page = {mainFrame: () => frame};
+  const url = new URL("https://checkout-cookies.stripe.com/");
+  const req = {frame: () => frame, method: () => "GET", resourceType: () => "fetch", isNavigationRequest: () => false};
+  assert.ok(checkoutCookieRead(url, req, page));
+  assert.ok(!checkoutCookieRead(url, {...req,method: () => "POST"}, page));
+  assert.ok(!checkoutCookieRead(url, {...req,isNavigationRequest: () => true}, page));
+  assert.ok(!checkoutCookieRead(new URL("https://example.com/"), req, page));
+});

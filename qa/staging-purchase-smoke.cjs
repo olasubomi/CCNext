@@ -365,6 +365,12 @@ function stripePaymentPost(url, method, frameClass) {
   return null;
 }
 
+function checkoutCookieRead(url, request, page) {
+  return url.origin === "https://checkout-cookies.stripe.com" && !url.username && !url.password &&
+    request.method() === "GET" && request.resourceType() === "fetch" && !request.isNavigationRequest() &&
+    belongsToStripePage(request.frame(), page);
+}
+
 async function runStripe(browser, payment, receiptId) {
   phase = "Verify provider sandbox attestation before opening the browser";
   const url = verifiedSandboxPayment(payment);
@@ -407,6 +413,14 @@ async function runStripe(browser, payment, receiptId) {
         const requestedUrl = new URL(request.url());
         const frameClass = navigationFrameClass(request, page);
         if (stageReceipt(requestedUrl) && request.isNavigationRequest()) return await pauseReceipt(route);
+        if (checkoutCookieRead(requestedUrl, request, page)) {
+          const cookies = await route.fetch({maxRedirects: 0, timeout: TIMEOUT});
+          try {
+            reportCheck("Stripe checkout cookie read HTTP " + cookies.status());
+            if (!cookies.ok()) return await route.abort();
+            return await route.fulfill({response: cookies});
+          } finally { await cookies.dispose(); }
+        }
         if (embeddedWidgetRequest(requestedUrl, request, page)) {
           return await route.continue();
         }
@@ -479,6 +493,13 @@ async function runStripe(browser, payment, receiptId) {
     phase = "Verifying Stripe origin and visible amount immediately before payment submission";
     await verifyVisibleStripeFixture(page, "before submission", assertNoChallenge);
     phase = "Stripe sandbox payment submission attempted";
+    await submit.evaluate(button => {
+      const state = {click: false, submit: false, invalid: false};
+      button.__qaEvents = state;
+      for (const name of Object.keys(state)) {
+        button.form.addEventListener(name, () => { state[name] = true; }, {capture:true, once:true});
+      }
+    });
     submitting = true;
     await submit.click();
     clicked = true;
@@ -487,6 +508,16 @@ async function runStripe(browser, payment, receiptId) {
     while (!returned && Date.now() < until) {
       await assertNoChallenge();
       await delay(750);
+    }
+    if (!returned) {
+      const flags = await submit.evaluate(button => ({
+        click: button.__qaEvents?.click === true, submit: button.__qaEvents?.submit === true,
+        invalid: button.__qaEvents?.invalid === true, disabled: button.disabled === true,
+        alert: [...document.querySelectorAll('[role=alert],[aria-invalid=true]')].some(el => el.getClientRects().length > 0),
+        verification: /verify you are human|verification failed|security check/i.test(document.body.innerText),
+        retry: /try again|something went wrong|unexpected error/i.test(document.body.innerText),
+      }), undefined, { timeout: 2000 }).catch(() => null);
+      if (flags) reportCheck("Hosted form events " + JSON.stringify(flags));
     }
     requireCheck(returned, "Stripe did not confirm the expected return route. " + submissionSummary());
   } finally {
@@ -695,5 +726,5 @@ module.exports = {
   expiredUnpaid, pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
   verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
   isPristineUnpaidProvider, typeStripeField, verifyStripeInputValidity, stripePaymentPost,
-  embeddedWidgetRequest, allowHcaptchaRead, visibleVerification,
+  checkoutCookieRead, embeddedWidgetRequest, allowHcaptchaRead, visibleVerification,
 };
