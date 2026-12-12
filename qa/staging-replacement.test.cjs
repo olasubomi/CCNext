@@ -24,3 +24,22 @@ test("both provider and stored checkout must be terminal without payment", () =>
   assert.ok(!isPristineUnpaidProvider(state));
   assert.ok(isPristineUnpaidProvider({...state,session_status:"open"}));
 });
+test("verification is confined to the hosted widget in its trusted frame", () => {
+  const {allowHcaptchaRead, embeddedWidgetRequest} = require("./staging-purchase-smoke.cjs");
+  const main = {url: () => "https://checkout.stripe.com/test"};
+  const page = {mainFrame: () => main};
+  const child = (url,parent) => ({url: () => url, parentFrame: () => parent});
+  const stripe = child("https://js.stripe.com/",main);
+  const widget = child("https://newassets.hcaptcha.com/",stripe);
+  const target = new URL("https://api.hcaptcha.com/");
+  const request = {frame: () => widget, method: () => "POST", resourceType: () => "xhr", isNavigationRequest: () => false};
+  assert.ok(embeddedWidgetRequest(target,request,page));
+  for (const frame of [main,stripe,child(widget.url(),child("https://example.com",main))])
+    assert.ok(!embeddedWidgetRequest(target,{...request, frame: () => frame},page));
+  for (const url of ["https://example.com","https://api.hcaptcha.com/siteverify","http://api.hcaptcha.com"])
+    assert.ok(!embeddedWidgetRequest(new URL(url),request,page));
+  assert.ok(!embeddedWidgetRequest(target,{...request,isNavigationRequest: () => true},page));
+  const nav = {frame: () => child("",stripe), method: () => "GET", isNavigationRequest: () => true};
+  assert.ok(allowHcaptchaRead(new URL(widget.url()),nav,page));
+  assert.ok(!allowHcaptchaRead(new URL(widget.url()),{...nav, frame: () => main},page));
+});

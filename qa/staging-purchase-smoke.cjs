@@ -231,7 +231,7 @@ function belongsToStripePage(frame, page, allowInitialBlank = false) {
     sandboxLocation(main.url());
     for (let current = frame; current; current = current.parentFrame()) {
       if (current === main) return true;
-      if (allowInitialBlank && current === frame && current.url() === "about:blank") continue;
+      if (allowInitialBlank && current === frame && ["", "about:blank"].includes(current.url())) continue;
       const url = new URL(current.url());
       if (!stripeHost(url) && !hcaptchaHost(url)) return false;
     }
@@ -246,6 +246,20 @@ function allowHcaptchaRead(url, request, page) {
     const frame = request.frame();
     if (frame === page.mainFrame() && request.isNavigationRequest()) return false;
     return belongsToStripePage(frame, page, request.isNavigationRequest());
+  } catch { return false; }
+}
+
+// Let the hosted widget run its own browser requests. Never construct or
+// replay a verification request, or authorize a top-level navigation.
+function embeddedWidgetRequest(url, request, page) {
+  if (!["api.hcaptcha.com", "api2.hcaptcha.com", "hcaptcha.com"].includes(url.hostname) ||
+      url.protocol !== "https:" || url.username || url.password || url.port ||
+      !["POST", "OPTIONS"].includes(request.method()) || request.isNavigationRequest() ||
+      !["xhr", "fetch"].includes(request.resourceType())) return false;
+  try {
+    const frame = request.frame();
+    return frame !== page.mainFrame() && new URL(frame.url()).origin === "https://newassets.hcaptcha.com" &&
+      belongsToStripePage(frame, page) && !/siteverify/i.test(decodeURIComponent(url.pathname));
   } catch { return false; }
 }
 
@@ -393,6 +407,9 @@ async function runStripe(browser, payment, receiptId) {
         const requestedUrl = new URL(request.url());
         const frameClass = navigationFrameClass(request, page);
         if (stageReceipt(requestedUrl) && request.isNavigationRequest()) return await pauseReceipt(route);
+        if (embeddedWidgetRequest(requestedUrl, request, page)) {
+          return await route.continue();
+        }
         dependencyRead = allowHcaptchaRead(requestedUrl, request, page);
         if (!allowStripeRoute(requestedUrl, frameClass) && !dependencyRead) {
           if (hcaptchaHosts.has(requestedUrl.hostname)) dependencyBlocked = Math.min(dependencyBlocked + 1, 32);
@@ -585,23 +602,23 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
       const statusFor = id => read(API + CHECKOUT + id + "/provider-status", { token: customerToken });
       requireCheck(expiredUnpaid(original, await statusFor(original.id)), "Original checkout is not expired and unpaid.");
       reportCheck("Original failed, expired, unpaid and without supplier orders.");
-      if (!config.canPurchase) return;
-      reportCheck("Passed staging preflight with verified roles and the exact pickup quote.");
-
-      phase = "Save a single staging checkout";
+      phase = "Recover only the existing replacement checkout";
       await verifyDeployment(config, metadataToken);
       const saved = await read(API + "/api/order/createOrder", {
         method: "POST", token: customerToken, retryKey: config.retryKey,
-        body: { ...PURCHASE, quote_hash: quote.quote_hash },
+        body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
       });
       requireCheck(ID.test(saved.id || "") && saved.payment_configured === true &&
         saved.total_cents === TEST_PRICE && saved.suppliers?.length === 1 && saved.suppliers[0].store === OFFER.store,
       "Checkout did not match the exact staging fixture.");
-      requireCheck(saved.id !== original.id && saved.status === "DRAFT" && saved.orders?.length === 0 &&
+      requireCheck(saved.id !== original.id && saved.status === "PAYMENT_PENDING" && saved.orders?.length === 0 &&
         saved.currency === "USD" && saved.fulfillment?.method === "PICKUP" && saved.fulfillment.region === DOC_DB_REGION &&
         saved.suppliers[0].line_items?.length === 1 && saved.suppliers[0].line_items[0].item === OFFER.item &&
-        saved.suppliers[0].line_items[0].quantity === 1, "Replacement already attempted or fixture mismatch.");
-      phase = "Create the replacement Stripe sandbox session";
+        saved.suppliers[0].line_items[0].quantity === 1, "Replacement not pending or fixture mismatch.");
+      requireCheck(isPristineUnpaidProvider(await statusFor(saved.id)), "Replacement session is not pristine.");
+      reportCheck("Recovered only the pending replacement with no payment intent or supplier orders.");
+      if (!config.canPurchase) return;
+      phase = "Retrieve the existing replacement Stripe sandbox session";
       const started = Date.now();
       const payment = await read(API + CHECKOUT + saved.id + "/payment", { method: "POST", token: customerToken });
       requireCheck(isPristineUnpaidProvider(await statusFor(saved.id)), "Replacement session is not pristine.");
@@ -678,5 +695,5 @@ module.exports = {
   expiredUnpaid, pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
   verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
   isPristineUnpaidProvider, typeStripeField, verifyStripeInputValidity, stripePaymentPost,
-  allowHcaptchaRead, visibleVerification,
+  embeddedWidgetRequest, allowHcaptchaRead, visibleVerification,
 };
