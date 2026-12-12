@@ -27,45 +27,6 @@ const stripeCardNumber = "input#cardNumber, input[name=cardnumber], input[autoco
 const ID = /^[a-f0-9]{24}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const RECOVERY_RUN = "48717358416";
-const UNPAID_OBSERVER_JOB = 150203184618;
-const UNPAID_OBSERVER_HEAD = "8998143ce198b8ca7b360cb5fb5c22fe41f02d45";
-const UNPAID_OBSERVATION = "stored_checkout_status=PAYMENT_PENDING session_status=open payment_status=unpaid intent_status=none has_payment_error=false";
-const PRE_SUBMIT_ATTEMPTS = [
-  {
-    run: RECOVERY_RUN,
-    head: "5f4f321f51fffeb7701d6b51bb266f89c4feeebb",
-    failure: "Stopped during Stripe sandbox checkout. Stripe did not return a sandbox Checkout URL.",
-  },
-  {
-    run: "48718161654",
-    head: "c2590bb0d47cc1bbe1805a2ce235feb0438418f6",
-    failure: "Stopped during Stripe URL validation before opening the browser. Stripe URL rejected (unsupported-checkout-path).",
-    requiresRecoveredCheckout: true,
-  },
-  {
-    run: "48718832320",
-    head: "923931448f907660f15936a9bd3d070f18c09750",
-    failure: "Stopped during Staging deployment and sandbox fixture. Unexpected HTTP 403.",
-  },
-  {
-    run: "48719412693",
-    head: "351f3701a95f54afa49620e5be334843f06b389e",
-    failure: "Stopped during Verifying the visible Stripe test mode and amount before entering the card. A request or browser check failed.",
-    requiresRecoveredCheckout: true,
-  },
-  {
-    run: "48842808580",
-    head: "87fc0b56c677ac61050d98ba6fb5fbdb0794ab89",
-    failure: "Stopped during Selecting a single Stripe Pay control before payment submission. A request or browser check failed.",
-    requiresRecoveredCheckout: true,
-  },
-  {
-    run: "48843833846",
-    head: "24a7504f573093c8720db1026cc42584c1f10673",
-    failure: "Stopped during Selecting a single Stripe Pay control before payment submission. The Stripe card form did not expose a supported Pay control.",
-    requiresRecoveredCheckout: true,
-  },
-];
 const fixtureId = suffix => "cc48100000000000000000" + suffix;
 const FIXTURES = [
   { item: fixtureId("01"), store: fixtureId("11"), name: "Test rice", storeName: "Test Pantry" },
@@ -100,44 +61,19 @@ function pinnedConfig(input, env = process.env) {
     env.GITHUB_REF === RUN_BRANCH && /^[0-9]+$/.test(env.GITHUB_RUN_ID || ""), "Unexpected GitHub Actions origin.");
   requireCheck(input && SHA.test(input.backendSha || "") && SHA.test(input.frontendSha || "") &&
     /^[a-zA-Z0-9_-]{6,128}$/.test(input.frontendBuildId || ""), "Expected exact staging revisions and Next build ID.");
-  requireCheck(input.resumeRunId === undefined || input.resumeRunId === RECOVERY_RUN, "Unexpected sandbox recovery run.");
-  const canPurchase = env.GITHUB_EVENT_NAME === "workflow_dispatch"
-    ? env.QA_APPROVE_SANDBOX_PAYMENT === "true"
-    : env.GITHUB_EVENT_NAME === "push" && env.GITHUB_RUN_ATTEMPT === "2" && input.approveSecondAttempt === true;
-  requireCheck(!canPurchase || input.resumeRunId === RECOVERY_RUN, "Only the original pending sandbox checkout can be armed.");
+  requireCheck(input.replaceExpiredRun === RECOVERY_RUN && input.resumeRunId === undefined,
+    "Only the approved replacement is allowed.");
+  const canPurchase = env.GITHUB_EVENT_NAME === "push" && env.GITHUB_RUN_ATTEMPT === "2" && input.approveSecondAttempt === true;
   return {
     backendSha: input.backendSha, frontendSha: input.frontendSha, frontendBuildId: input.frontendBuildId,
-    resumeRunId: input.resumeRunId, retryKey: "staging-pickup-" + (input.resumeRunId || env.GITHUB_RUN_ID), canPurchase,
+    retryKey: "staging-pickup-" + RECOVERY_RUN + "-replacement-1", canPurchase,
   };
 }
 
-async function verifyPreSubmitFailure(attempt, metadataToken) {
-  const repoApi = "/repos/" + REPO;
-  const response = await readMetadata(repoApi + "/actions/runs/" + attempt.run + "/attempts/2/jobs", metadataToken, "Prior Actions job metadata");
-  const jobs = response.jobs?.filter(job => job.name === "pickup" && job.workflow_name === "Staging pickup sandbox smoke" &&
-    job.conclusion === "failure" && job.head_sha === attempt.head && job.run_attempt === 2);
-  requireCheck(jobs?.length === 1 && Number.isSafeInteger(jobs[0].id), "A prior sandbox run could not be verified.");
-  const annotations = await readMetadata(repoApi + "/check-runs/" + jobs[0].id + "/annotations", metadataToken, "Prior Actions failure annotations");
-  const smoke = Array.isArray(annotations) ? annotations.filter(entry => entry.path === "qa/staging-purchase-smoke.cjs") : [];
-  requireCheck(smoke.some(entry => entry.annotation_level === "failure" && entry.message === attempt.failure) &&
-    !smoke.some(entry => /submit control was clicked|passed independent Stripe webhook/i.test(entry.message || "")),
-  "A prior sandbox failure before payment submission could not be verified.");
-  if (attempt.requiresRecoveredCheckout) {
-    requireCheck(smoke.some(entry => entry.annotation_level === "notice" &&
-      entry.message === "Recovered the original pending test checkout with its exact pickup fixture."),
-    "The prior recovery did not prove it reused the original pending checkout.");
-  }
-}
-
-async function verifyUnpaidObservation(metadataToken) {
-  const source = "/repos/" + REPO;
-  const job = await readMetadata(source + "/actions/jobs/" + UNPAID_OBSERVER_JOB, metadataToken, "Prior unpaid observation job");
-  requireCheck(job.id === UNPAID_OBSERVER_JOB && job.head_sha === UNPAID_OBSERVER_HEAD && job.conclusion === "success" &&
-    job.name === "inspect" && job.workflow_name === "Read the existing staging Stripe provider status",
-  "The prior unpaid provider observation could not be verified.");
-  const notes = await readMetadata(source + "/check-runs/" + UNPAID_OBSERVER_JOB + "/annotations", metadataToken, "Prior unpaid observation result");
-  requireCheck(Array.isArray(notes) && notes.some(note => note.path === "qa/staging-stripe-provider-status.cjs" &&
-    note.annotation_level === "notice" && note.message === UNPAID_OBSERVATION), "The prior unpaid provider result could not be verified.");
+function expiredUnpaid(receipt, provider) {
+  return receipt?.status === "PAYMENT_FAILED" && receipt.orders?.length === 0 &&
+    provider?.session_status === "expired" && provider.payment_status === "unpaid" &&
+    provider.intent_status === null && provider.has_payment_error === false;
 }
 
 function isPristineUnpaidProvider(body) {
@@ -317,6 +253,7 @@ async function visibleVerification(page) {
   const challengeText = /\b(?:captcha|verify (?:that )?you are human|verify to continue|checking your browser|security verification required|select all images)\b/i;
   for (const frame of page.frames()) {
     if (!belongsToStripePage(frame, page)) continue;
+    if (frame.isDetached()) continue;
     if (frame !== page.mainFrame() && !await (await frame.frameElement()).isVisible()) continue;
     if (await frame.getByText(challengeText).filter({ visible: true }).first().isVisible()) return true;
     const activeEmbed = await frame.locator("iframe[title*='captcha' i], iframe[title*='challenge' i], iframe[src*='hcaptcha.com']")
@@ -614,12 +551,6 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
   const withAccount = config.canPurchase ? onAccount : onAccountApi;
   phase = "Staging deployment and sandbox fixture";
   await verifyDeployment(config, metadataToken);
-  if (config.resumeRunId) {
-    phase = "Verifying prior sandbox runs failed before submitting payment";
-    await Promise.all(PRE_SUBMIT_ATTEMPTS.map(attempt => verifyPreSubmitFailure(attempt, metadataToken)));
-    await verifyUnpaidObservation(metadataToken);
-    reportCheck("Verified earlier attempts stopped before submitting payment and the previous recovery matched the original checkout.");
-  }
   phase = "Admin purchasing assignment and supplier queue";
   await withAccount(browser, manager, async (managerToken, managerPage) => {
     const assignments = await read(API + MANAGED, { token: managerToken });
@@ -642,42 +573,46 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
         Array.isArray(quote.suppliers) && quote.suppliers.length === 1 && quote.suppliers[0].store === OFFER.store &&
         quote.suppliers[0].line_items?.length === 1 && quote.suppliers[0].line_items[0].item === OFFER.item &&
         /^[0-9a-f]{64}$/.test(quote.quote_hash || ""), "Staging fixture quote did not preserve supplier, quantity and price.");
+      phase = "Verify original failed checkout and expired provider session";
+      const original = await read(API + "/api/order/createOrder", {
+        method: "POST", token: customerToken, retryKey: "staging-pickup-" + RECOVERY_RUN,
+        body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
+      });
+      requireCheck(ID.test(original.id || "") && original.total_cents === TEST_PRICE &&
+        original.currency === "USD" && original.fulfillment?.method === "PICKUP" &&
+        original.suppliers?.length === 1 && original.suppliers[0].store === OFFER.store,
+        "Original fixture mismatch.");
+      const statusFor = id => read(API + CHECKOUT + id + "/provider-status", { token: customerToken });
+      requireCheck(expiredUnpaid(original, await statusFor(original.id)), "Original checkout is not expired and unpaid.");
+      reportCheck("Original failed, expired, unpaid and without supplier orders.");
       if (!config.canPurchase) return;
       reportCheck("Passed staging preflight with verified roles and the exact pickup quote.");
 
-      phase = config.resumeRunId ? "Find the existing staging checkout by its original retry key" : "Save a single staging checkout";
+      phase = "Save a single staging checkout";
       await verifyDeployment(config, metadataToken);
       const saved = await read(API + "/api/order/createOrder", {
         method: "POST", token: customerToken, retryKey: config.retryKey,
-        body: { ...PURCHASE, quote_hash: quote.quote_hash, ...(config.resumeRunId ? { resume_only: true } : {}) },
+        body: { ...PURCHASE, quote_hash: quote.quote_hash },
       });
       requireCheck(ID.test(saved.id || "") && saved.payment_configured === true &&
         saved.total_cents === TEST_PRICE && saved.suppliers?.length === 1 && saved.suppliers[0].store === OFFER.store,
       "Checkout did not match the exact staging fixture.");
-      if (config.resumeRunId) {
-        requireCheck(saved.currency === "USD" && saved.fulfillment?.method === "PICKUP" &&
-          saved.fulfillment.region === DOC_DB_REGION && saved.suppliers[0].line_items?.length === 1 &&
-          saved.suppliers[0].line_items[0].item === OFFER.item && saved.suppliers[0].line_items[0].quantity === 1,
-        "The prior checkout did not match the exact pickup item, supplier and quantity.");
-        requireCheck(saved.status !== "PAYMENT_VERIFIED", "This checkout is already paid. No second submission was attempted.");
-        requireCheck(saved.status === "PAYMENT_PENDING", "The original payment is no longer pending. No submission was attempted.");
-        reportCheck("Recovered the original pending test checkout with its exact pickup fixture.");
-      } else {
-        requireCheck(saved.status === "DRAFT", "This run already has a payment attempt.");
-      }
-
-      phase = "Confirm the original provider session is still open and untouched";
-      const provider = await read(API + CHECKOUT + saved.id + "/provider-status", { token: customerToken, dependency: "Staging provider status" });
-      requireCheck(isPristineUnpaidProvider(provider), "The original provider session is no longer open, unpaid and free of an intent or payment error.");
-      phase = "Retrieve the original Stripe sandbox session before submission";
+      requireCheck(saved.id !== original.id && saved.status === "DRAFT" && saved.orders?.length === 0 &&
+        saved.currency === "USD" && saved.fulfillment?.method === "PICKUP" && saved.fulfillment.region === DOC_DB_REGION &&
+        saved.suppliers[0].line_items?.length === 1 && saved.suppliers[0].line_items[0].item === OFFER.item &&
+        saved.suppliers[0].line_items[0].quantity === 1, "Replacement already attempted or fixture mismatch.");
+      phase = "Create the replacement Stripe sandbox session";
       const started = Date.now();
       const payment = await read(API + CHECKOUT + saved.id + "/payment", { method: "POST", token: customerToken });
-      if (config.resumeRunId && !payment?.url) {
-        const receipt = await read(API + CHECKOUT + saved.id, { token: customerToken });
-        requireCheck(receipt.status !== "PAYMENT_VERIFIED", "The existing provider session is already paid. No second submission was attempted.");
-        requireCheck(false, "The provider did not return an open existing sandbox session. No submission was attempted.");
+      requireCheck(isPristineUnpaidProvider(await statusFor(saved.id)), "Replacement session is not pristine.");
+      try {
+        await runStripe(browser, payment, saved.id);
+      } catch (error) {
+        const state = await statusFor(saved.id);
+        reportCheck("Replacement provider status after stop: open_unpaid_no_intent=" + isPristineUnpaidProvider(state) +
+          " paid=" + (state.payment_status === "paid"));
+        throw error;
       }
-      await runStripe(browser, payment, saved.id);
 
       phase = "Webhook-driven supplier order before the customer receipt";
       let candidate;
@@ -740,7 +675,7 @@ if (require.main === module) {
   });
 }
 module.exports = {
-  pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
+  expiredUnpaid, pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
   verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
   isPristineUnpaidProvider, typeStripeField, verifyStripeInputValidity, stripePaymentPost,
   allowHcaptchaRead, visibleVerification,
