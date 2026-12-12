@@ -502,6 +502,25 @@ async function runStripe(browser, payment, receiptId) {
     requireCheck(await emailField.inputValue() === "chopchow-staging@example.com" && await postcode.inputValue() === "27701",
       "Test email or ZIP was cleared before submission.");
     reportCheck("Verified visible test email and ZIP in the card form.");
+    phase = "Check optional Link enrollment and required phone";
+    const remember = form.getByRole("checkbox", {name:/save (?:my |this )?(?:information|info|details)|faster checkout|save .*link|remember me/i});
+    if (await remember.count() === 1 && await remember.isChecked()) {
+      await remember.uncheck();
+      requireCheck(!await remember.isChecked(), "Optional Link enrollment was not disabled.");
+      reportCheck("Opted out of optional checkout enrollment.");
+      await delay(600);
+    }
+    const phone = visibleInput('input[autocomplete~="tel"],input[id*="phone" i],input[name*="phone" i],input[placeholder*="phone" i]');
+    if (await phone.count()) {
+      requireCheck(await phone.count() === 1 && await phone.evaluate(el =>
+        !/link|remember|save/i.test([el.name,el.id,el.getAttribute("aria-label")].join(" ")) &&
+        !el.closest('[class*="LinkSignup"],[class*="LinkEnrollment"],[class*="RememberMe"]')),
+        "Phone input may belong to optional enrollment. Stopped before entry.");
+      await phone.fill("9195550142");
+      await phone.press("Tab");
+      requireCheck((await phone.inputValue()).replace(/\D/g,"").endsWith("9195550142"), "Test phone was not retained.");
+      reportCheck("Filled the checkout phone with a reserved fictional number.");
+    }
     phase = "Selecting a single Stripe Pay control before payment submission";
     const submit = await uniquePayControl(number);
     phase = "Verifying native Stripe field validity before payment submission";
