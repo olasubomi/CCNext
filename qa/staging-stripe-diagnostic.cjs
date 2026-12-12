@@ -11,7 +11,7 @@ const STRIPE = "https://checkout.stripe.com";
 const PINNED_BACKEND = "f8ba1f151ff02b7601316189b8c8ce2beb98ad1e";
 const knownVerificationAssetHosts = new Set([
   "hcaptcha.com", "www.hcaptcha.com", "js.hcaptcha.com", "newassets.hcaptcha.com", "assets.hcaptcha.com",
-  "api.hcaptcha.com", "imgs.hcaptcha.com", "static.hcaptcha.com", "cdn.hcaptcha.com",
+  "accounts.hcaptcha.com", "api2.hcaptcha.com", "api.hcaptcha.com", "imgs.hcaptcha.com", "static.hcaptcha.com", "cdn.hcaptcha.com",
   "hcaptcha.net", "js.hcaptcha.net", "newassets.hcaptcha.net", "api.hcaptcha.net",
 ]);
 const priorAttempts = [...PRE_SUBMIT_ATTEMPTS, {
@@ -276,7 +276,7 @@ function belongsToStripePage(frame, page, allowInitialBlank = false) {
     sandboxLocation(main.url());
     for (let current = frame; current; current = current.parentFrame()) {
       if (current === main) return true;
-      if (allowInitialBlank && current === frame && current.url() === "about:blank") continue;
+      if (allowInitialBlank && current === frame && ["", "about:blank"].includes(current.url())) continue;
       const url = new URL(current.url());
       if (!stripeHost(url) && !hcaptchaHost(url)) return false;
     }
@@ -523,5 +523,5 @@ if (require.main === module) {
 }
 module.exports = {
   isExistingPageInit, inspectDocument, inspectExistingPage, trafficClass, readStagingSample,
-  navigationFrameClass, allowExistingStripeRoute, allowStripeChildRead, inspectPaymentControls,
+  allowHcaptchaRead, navigationFrameClass, allowExistingStripeRoute, allowStripeChildRead, inspectPaymentControls,
 };
