@@ -264,6 +264,36 @@ function trafficClass(url, verb, type) {
   return { hostClass, pathClass, method, resource };
 }
 
+const hcaptchaHosts = new Set(["hcaptcha.com", "js.hcaptcha.com", "newassets.hcaptcha.com", "assets.hcaptcha.com", "api.hcaptcha.com"]);
+
+function hcaptchaHost(url) {
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && hcaptchaHosts.has(url.hostname);
+}
+
+function belongsToStripePage(frame, page, allowInitialBlank = false) {
+  const main = page.mainFrame();
+  try {
+    sandboxLocation(main.url());
+    for (let current = frame; current; current = current.parentFrame()) {
+      if (current === main) return true;
+      if (allowInitialBlank && current === frame && current.url() === "about:blank") continue;
+      const url = new URL(current.url());
+      if (!stripeHost(url) && !hcaptchaHost(url)) return false;
+    }
+  } catch { /* Unknown frame ownership cannot authorize a verification dependency. */ }
+  return false;
+}
+
+function allowHcaptchaRead(url, request, page) {
+  if (!hcaptchaHost(url) || !["GET", "HEAD"].includes(request.method())) return false;
+  try {
+    if (/\/(?:siteverify|checkcaptcha|verify|solve|submit)(?:\/|$)/i.test(decodeURIComponent(url.pathname))) return false;
+    const frame = request.frame();
+    if (frame === page.mainFrame() && request.isNavigationRequest()) return false;
+    return belongsToStripePage(frame, page, request.isNavigationRequest());
+  } catch { return false; }
+}
+
 function verificationDependency(url) {
   const host = url.hostname;
   if (/(?:^|\.)hcaptcha\.(?:com|net)$/.test(host)) return "hcaptcha";
@@ -303,7 +333,7 @@ async function inspectExistingPage(browser, hostedUrl) {
         const target = new URL(request.url());
         const method = request.method();
         frameClass = navigationFrameClass(request, page);
-        const existing = allowExistingStripeRoute(target, frameClass);
+        const existing = allowExistingStripeRoute(target, frameClass) || allowHcaptchaRead(target, request, page);
         extraChild = !existing && allowStripeChildRead(target, method, frameClass);
         if (!existing && !extraChild) {
           blockedExternal++;
@@ -312,7 +342,7 @@ async function inspectExistingPage(browser, hostedUrl) {
             blockedChallengeOrigin++;
             const asset = knownVerificationAssetHosts.has(target.hostname) ? target.hostname : dependency + "_other";
             const type = ["script", "document", "fetch", "xhr", "image"].includes(request.resourceType()) ? request.resourceType() : "other";
-            blockedVerification.add(asset + "/" + (["GET", "HEAD", "POST"].includes(method) ? method : "other") + "/" + type);
+            blockedVerification.add(asset + "/" + (["GET", "HEAD", "POST"].includes(method) ? method : "other") + "/" + type + "/" + frameClass);
           }
           countTraffic(request, "blocked_origin", frameClass);
           return await route.abort();
@@ -451,10 +481,10 @@ async function main() {
       quote.suppliers?.length === 1 && quote.suppliers[0].store === OFFER.store &&
       quote.suppliers[0].line_items?.length === 1 && quote.suppliers[0].line_items[0].item === OFFER.item &&
       quote.suppliers[0].line_items[0].quantity === 1 && /^[a-f0-9]{64}$/.test(quote.quote_hash || ""));
-    phase = "original-pending-checkout";
-    // The earlier exact job proofs establish that this checkout key already exists.
+    phase = "replacement-pending-checkout";
+    // Require the existing replacement. Never save another checkout.
     const saved = await read(API + "/api/order/createOrder", {
-      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN,
+      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN + "-replacement-1",
       body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
     });
     const pending = saved.status === "PAYMENT_PENDING" && saved.payment_configured === true &&
@@ -465,7 +495,7 @@ async function main() {
       saved.suppliers[0].line_items[0].quantity === 1;
     report({ existing_checkout_pending: pending });
     requireCheck(pending);
-    phase = "original-open-sandbox-session";
+    phase = "replacement-open-sandbox-session";
     requireCheck(await backendRef(metadataToken) === PINNED_BACKEND);
     const status = await read(API + "/api/order/checkout/" + saved.id + "/provider-status", { token });
     requireCheck(status.session_status === "open" && status.payment_status === "unpaid" &&
