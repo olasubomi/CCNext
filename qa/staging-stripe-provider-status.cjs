@@ -55,9 +55,9 @@ async function inspect(customer, metadataToken, backendSha) {
     phase = "exact_pickup_quote";
     const quote = await read(API + "/api/order/checkout/quote", { method: "POST", body: PURCHASE });
     requireCheck(hasFixture(quote) && /^[a-f0-9]{64}$/.test(quote.quote_hash || ""));
-    phase = "resume_only_original_checkout";
+    phase = "resume_only_replacement_checkout";
     const saved = await read(API + "/api/order/createOrder", {
-      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN,
+      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN + "-replacement-1",
       body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
     });
     requireCheck(hasFixture(saved) && /^[a-f0-9]{24}$/.test(saved.id || "") && existingCheckoutStatuses.has(saved.status));
@@ -68,7 +68,8 @@ async function inspect(customer, metadataToken, backendSha) {
     });
     const facts = providerFacts(body);
     requireCheck(await backendRef(metadataToken) === backendSha);
-    report({ stored_checkout_status: saved.status, ...facts });
+    requireCheck(Array.isArray(saved.orders));
+    report({ stored_checkout_status: saved.status, supplier_orders: saved.orders.length, ...facts });
   });
 }
 
