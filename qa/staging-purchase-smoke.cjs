@@ -17,7 +17,7 @@ const RUN_BRANCH = "refs/heads/qa/staging-purchase-smoke";
 const ORDER_PAGE = "/dashboard/orders/orders";
 const DOC_DB_REGION = "DURHAM_NC";
 const TIMEOUT = 35_000;
-const TEST_PRICE = 630;
+const TEST_PRICE = 1050;
 const STRIPE = "https://checkout.stripe.com";
 const amountPattern = "(?:USD\\s*)?(?:US\\s*)?\\$\\s*" + (TEST_PRICE / 100).toFixed(2).replace(".", "\\.") + "(?:\\s*USD)?";
 const visibleAmount = new RegExp("^\\s*" + amountPattern + "\\s*$", "i");
@@ -26,14 +26,14 @@ const labelledTotal = new RegExp("^Total(?: due| to pay)?\\s+" + amountPattern +
 const stripeCardNumber = "input#cardNumber, input[name=cardnumber], input[autocomplete=cc-number]";
 const ID = /^[a-f0-9]{24}$/;
 const SHA = /^[a-f0-9]{40}$/;
-const RECOVERY_RUN = "48717358416";
+const RUN_KEY = "staging-pickup-two-20261213-01";
 const fixtureId = suffix => "cc48100000000000000000" + suffix;
 const FIXTURES = [
-  { item: fixtureId("01"), store: fixtureId("11"), name: "Test rice", storeName: "Test Pantry" },
-  { item: fixtureId("02"), store: fixtureId("12"), name: "Test plantains", storeName: "Test Produce" },
+  { item: fixtureId("01"), store: fixtureId("11"), name: "Test rice", storeName: "Test Pantry", price: 600, total: 630 },
+  { item: fixtureId("02"), store: fixtureId("12"), name: "Test plantains", storeName: "Test Produce", price: 400, total: 420 },
 ];
-const OFFER = FIXTURES[0];
-const PURCHASE = { method: "PICKUP", region: DOC_DB_REGION, items: [{ item: OFFER.item, store: OFFER.store, quantity: 1 }] };
+const PURCHASE = { method: "PICKUP", region: DOC_DB_REGION,
+  items: FIXTURES.map(({item, store}) => ({item, store, quantity: 1})) };
 const TRANSITIONS = [
   { click: "Accept order", status: "ACCEPTED", label: "Accepted" },
   { click: "Mark ready for pickup", status: "READY", label: "Ready for pickup" },
@@ -61,19 +61,13 @@ function pinnedConfig(input, env = process.env) {
     env.GITHUB_REF === RUN_BRANCH && /^[0-9]+$/.test(env.GITHUB_RUN_ID || ""), "Unexpected GitHub Actions origin.");
   requireCheck(input && SHA.test(input.backendSha || "") && SHA.test(input.frontendSha || "") &&
     /^[a-zA-Z0-9_-]{6,128}$/.test(input.frontendBuildId || ""), "Expected exact staging revisions and Next build ID.");
-  requireCheck(input.replaceExpiredRun === RECOVERY_RUN && input.resumeRunId === undefined,
-    "Only the approved replacement is allowed.");
+  requireCheck(input.multiPickupKey === RUN_KEY && input.approvedCents === TEST_PRICE,
+    "Expected the approved two-store pickup.");
   const canPurchase = env.GITHUB_EVENT_NAME === "push" && env.GITHUB_RUN_ATTEMPT === "2" && input.approveSecondAttempt === true;
   return {
     backendSha: input.backendSha, frontendSha: input.frontendSha, frontendBuildId: input.frontendBuildId,
-    retryKey: "staging-pickup-" + RECOVERY_RUN + "-replacement-1", canPurchase,
+    retryKey: RUN_KEY, canPurchase,
   };
-}
-
-function expiredUnpaid(receipt, provider) {
-  return receipt?.status === "PAYMENT_FAILED" && receipt.orders?.length === 0 &&
-    provider?.session_status === "expired" && provider.payment_status === "unpaid" &&
-    provider.intent_status === null && provider.has_payment_error === false;
 }
 
 function isPristineUnpaidProvider(body) {
@@ -154,13 +148,13 @@ async function verifyDeployment(config, metadataToken) {
   requireCheck(nextBuild(html) === config.frontendBuildId, "Hosted frontend build differs from the verified staging build.");
   validateSample(sample);
 }
-function differentOrder(orders, before, since) {
+function differentOrder(orders, before, since, offer) {
   const matches = orders.filter(order => {
     const created = Date.parse(order.createdAt);
     return ID.test(order.id || "") && !before.has(order.id) && Number.isFinite(created) && created >= since - 5000 &&
-      order.store_name === OFFER.storeName && order.method === "PICKUP" && order.currency === "USD" &&
-      order.total_cents === TEST_PRICE && order.status === "AWAITING_ACCEPTANCE" && Array.isArray(order.items) &&
-      order.items.length === 1 && order.items[0].name === OFFER.name && order.items[0].quantity === 1;
+      order.store_name === offer.storeName && order.method === "PICKUP" && order.currency === "USD" &&
+      order.total_cents === offer.total && order.status === "AWAITING_ACCEPTANCE" && Array.isArray(order.items) &&
+      order.items.length === 1 && order.items[0].name === offer.name && order.items[0].quantity === 1;
   });
   requireCheck(matches.length <= 1, "More than one new order matched the fixture. No fulfillment action was taken.");
   return matches[0];
@@ -302,7 +296,7 @@ async function verifyVisibleStripeFixture(page, checkpoint, assertNoChallenge) {
   await assertNoChallenge();
   requireCheck(new URL(page.url()).origin === STRIPE && await amount.isVisible(), "Stripe origin or expected amount changed during the fixture check.");
   sandboxLocation(page.url());
-  reportCheck("Verified the official Stripe origin and visible USD $6.30 at " + checkpoint + ".");
+  reportCheck("Verified the official Stripe origin and visible USD $10.50 at " + checkpoint + ".");
 }
 
 async function uniquePayControl(cardNumber) {
@@ -377,7 +371,7 @@ function checkoutCookieRead(url, request, page) {
 async function runStripe(browser, payment, receiptId) {
   phase = "Verify provider sandbox attestation before opening the browser";
   const url = verifiedSandboxPayment(payment);
-  reportCheck("Verified the open provider sandbox session attests to USD $6.30.");
+  reportCheck("Verified the open provider sandbox session attests to USD $10.50.");
   requireCheck(ID.test(receiptId), "Invalid staging checkout reference.");
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
   let returned = false;
@@ -566,14 +560,42 @@ async function runStripe(browser, payment, receiptId) {
   }
 }
 
-function assertPurchase(receipt, expectedOrder, status) {
-  requireCheck(receipt.status === "PAYMENT_VERIFIED" && receipt.fulfillment?.method === "PICKUP" &&
-    receipt.total_cents === TEST_PRICE && Array.isArray(receipt.orders) && receipt.orders.length === 1 &&
-    receipt.orders[0].id === expectedOrder && receipt.orders[0].store === OFFER.store && receipt.orders[0].status === status,
-  "Customer receipt did not match the exact paid supplier order and status.");
+function verifySplit(data) {
+  requireCheck(data.currency === "USD" && data.total_cents === TEST_PRICE && data.item_subtotal_cents === 1000 &&
+    data.delivery_cents === 0 && data.discount_cents === 0 && data.tax_cents === 50 &&
+    data.fulfillment?.method === "PICKUP" && data.fulfillment.region === DOC_DB_REGION &&
+    data.suppliers?.length === 2 && FIXTURES.every(f => {
+      const group = data.suppliers.find(g => g.store === f.store);
+      const line = group?.line_items?.[0];
+      return group?.store_name === f.storeName && group.total_cents === f.total &&
+        group.tax_cents === f.total - f.price && group.subtotal_cents === f.price &&
+        group.line_items?.length === 1 && line.item === f.item && line.quantity === 1 && line.item_name === f.name;
+    }), "Two-store quote or receipt mismatch.");
 }
-
-async function runSupplierUi(page, orderId) {
+function assertPurchase(receipt, ids, statuses) {
+  verifySplit(receipt);
+  requireCheck(receipt.status === "PAYMENT_VERIFIED" && receipt.orders?.length === 2 &&
+    new Set(ids).size === 2 && FIXTURES.every((f,i) => receipt.orders.some(o =>
+      o.id === ids[i] && o.store === f.store && o.status === statuses[i])),
+    "Two distinct orders with the expected independent statuses are required.");
+}
+async function stock(token) {
+  return Promise.all(FIXTURES.map(async f => {
+    const inventory = await read(API + "/api/stores/" + f.store + "/inventory-v2", { token });
+    const matches = inventory.offers.filter(row => row.item === f.item && row.store === f.store);
+    const row = matches[0];
+    requireCheck(matches.length === 1 && row.currency === "USD" && row.price_cents === f.price &&
+      row.tax_bps === 500 && row.stock_policy === "TRACKED" && Number.isSafeInteger(row.quantity_in_stock) &&
+      row.quantity_in_stock >= 0 && (row.quantity_in_stock === 0 || row.availability === "AVAILABLE"),
+      "Expected one exact tracked staging offer per store.");
+    return row.quantity_in_stock;
+  }));
+}
+function checkStock(before, after) {
+  requireCheck(before.length === 2 && after.length === 2 && before.every((n,i) => n - after[i] === 1),
+    "Inventory change was not exactly one unit per store.");
+}
+async function runSupplierUi(page, orderId, checkStep) {
   const itemPath = QUEUE + "/" + orderId;
   let expected = "";
   let submitCount = 0;
@@ -606,6 +628,7 @@ async function runSupplierUi(page, orderId) {
     requireCheck(response.ok() && change.id === orderId && change.status === move.status,
       "Supplier action did not update the intended test order.");
     await card.getByText(move.label, { exact: true }).waitFor();
+    await checkStep(move.status);
     reportCheck("Passed supplier action " + move.status);
   }
 }
@@ -646,86 +669,95 @@ async function runPurchase(config, browser, customer, manager, metadataToken) {
       assignments.stores.some(store => store.id === fixture.store && store.name === fixture.storeName)),
     "QA Admin does not have both expected sandbox store assignments.");
     const before = new Set((await queueFor(managerToken)).map(row => row.id));
-    const inventory = await read(API + "/api/stores/" + OFFER.store + "/inventory-v2", { token: managerToken });
-    requireCheck(Array.isArray(inventory.offers) && inventory.offers.some(row =>
-      row.item === OFFER.item && row.store === OFFER.store && row.currency === "USD" &&
-      row.availability === "AVAILABLE" && row.price_cents === 600 && row.tax_bps === 500 &&
-      row.stock_policy === "TRACKED" && row.quantity_in_stock >= 1),
-    "Sandbox inventory is unavailable for the selected fixture.");
-
-    phase = "Customer sign-in and exact pickup quote";
+    const initial = await stock(managerToken);
+    requireCheck(initial.every(n => n >= 1), "Insufficient inventory.");
+    phase = "Verified customer and two-store quote";
     await withAccount(browser, customer, async (customerToken, customerPage) => {
-      requireCheck(managerToken !== customerToken, "QA Customer and Admin sessions must be distinct.");
-      const quote = await read(API + CHECKOUT + "quote", { method: "POST", body: PURCHASE });
-      requireCheck(quote.total_cents === TEST_PRICE && quote.currency === "USD" && quote.fulfillment?.method === "PICKUP" &&
-        Array.isArray(quote.suppliers) && quote.suppliers.length === 1 && quote.suppliers[0].store === OFFER.store &&
-        quote.suppliers[0].line_items?.length === 1 && quote.suppliers[0].line_items[0].item === OFFER.item &&
-        /^[0-9a-f]{64}$/.test(quote.quote_hash || ""), "Staging fixture quote did not preserve supplier, quantity and price.");
-      phase = "Verify original failed checkout and expired provider session";
-      const original = await read(API + "/api/order/createOrder", {
-        method: "POST", token: customerToken, retryKey: "staging-pickup-" + RECOVERY_RUN,
-        body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
-      });
-      requireCheck(ID.test(original.id || "") && original.total_cents === TEST_PRICE &&
-        original.currency === "USD" && original.fulfillment?.method === "PICKUP" &&
-        original.suppliers?.length === 1 && original.suppliers[0].store === OFFER.store,
-        "Original fixture mismatch.");
-      const statusFor = id => read(API + CHECKOUT + id + "/provider-status", { token: customerToken });
-      requireCheck(expiredUnpaid(original, await statusFor(original.id)), "Original checkout is not expired and unpaid.");
-      reportCheck("Original failed, expired, unpaid and without supplier orders.");
-      phase = "Recover only the existing replacement checkout";
-      await verifyDeployment(config, metadataToken);
-      const saved = await read(API + "/api/order/createOrder", {
-        method: "POST", token: customerToken, retryKey: config.retryKey,
-        body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
-      });
-      requireCheck(ID.test(saved.id || "") && saved.payment_configured === true &&
-        saved.total_cents === TEST_PRICE && saved.suppliers?.length === 1 && saved.suppliers[0].store === OFFER.store,
-      "Checkout did not match the exact staging fixture.");
-      requireCheck(saved.id !== original.id && saved.status === "PAYMENT_PENDING" && saved.orders?.length === 0 &&
-        saved.currency === "USD" && saved.fulfillment?.method === "PICKUP" && saved.fulfillment.region === DOC_DB_REGION &&
-        saved.suppliers[0].line_items?.length === 1 && saved.suppliers[0].line_items[0].item === OFFER.item &&
-        saved.suppliers[0].line_items[0].quantity === 1, "Replacement not pending or fixture mismatch.");
-      requireCheck(isPristineUnpaidProvider(await statusFor(saved.id)), "Replacement session is not pristine.");
-      reportCheck("Recovered only the pending replacement with no payment intent or supplier orders.");
+      requireCheck(managerToken !== customerToken, "Customer and manager sessions must differ.");
+      const checkAccess = async () => {
+        const queue = await read(API + QUEUE, {token:customerToken});
+        requireCheck(queue.assigned === false && queue.orders?.length === 0, "Customer could view supplier queue.");
+      };
+      await checkAccess();
+      const quote = await read(API + CHECKOUT + "quote", {method:"POST",body:PURCHASE});
+      verifySplit(quote);
+      requireCheck(/^[0-9a-f]{64}$/.test(quote.quote_hash || ""), "Missing quote hash.");
+      reportCheck("Two tracked offers, unassigned customer queue empty, pickup USD 6.30 + 4.20 = 10.50.");
       if (!config.canPurchase) return;
-      phase = "Retrieve the existing replacement Stripe sandbox session";
+      phase = "One two-store draft";
+      await verifyDeployment(config, metadataToken);
+      const lookup = resume => read(API + "/api/order/createOrder", {
+        method:"POST",token:customerToken,retryKey:config.retryKey,
+        body:{...PURCHASE,quote_hash:quote.quote_hash,resume_only:resume},
+      });
+      const saved = await lookup(false);
+      verifySplit(saved);
+      requireCheck(ID.test(saved.id || "") && saved.payment_configured === true &&
+        saved.status === "DRAFT" && saved.orders?.length === 0, "Checkout already attempted or not a sandbox draft.");
+      const statusFor = () => read(API + CHECKOUT + saved.id + "/provider-status", {token:customerToken});
+      phase = "One sandbox session and two reservations";
       const started = Date.now();
-      const payment = await read(API + CHECKOUT + saved.id + "/payment", { method: "POST", token: customerToken });
-      requireCheck(isPristineUnpaidProvider(await statusFor(saved.id)), "Replacement session is not pristine.");
+      const payment = await read(API + CHECKOUT + saved.id + "/payment", {method:"POST",token:customerToken});
+      requireCheck(isPristineUnpaidProvider(await statusFor()), "Session is not pristine.");
+      const pending = await lookup(true);
+      requireCheck(pending.id === saved.id && pending.status === "PAYMENT_PENDING" && pending.orders?.length === 0,
+        "Unexpected unpaid orders.");
+      checkStock(initial, await stock(managerToken));
+      reportCheck("One unit reserved at each store, zero orders before payment.");
       try {
         await runStripe(browser, payment, saved.id);
       } catch (error) {
-        const state = await statusFor(saved.id);
-        reportCheck("Replacement provider status after stop: open_unpaid_no_intent=" + isPristineUnpaidProvider(state) +
-          " paid=" + (state.payment_status === "paid"));
+        const state = await statusFor();
+        reportCheck("Provider after stop: pristine=" + isPristineUnpaidProvider(state) + " paid=" + (state.payment_status === "paid"));
         throw error;
       }
-
-      phase = "Webhook-driven supplier order before the customer receipt";
-      let candidate;
+      phase = "Webhook settlement before receipt";
+      let candidates;
       const since = Date.now();
-      while (!candidate && Date.now() - since < 80_000) {
-        candidate = differentOrder(await queueFor(managerToken), before, started);
-        if (!candidate) await delay(2_500);
+      do {
+        const orders = await queueFor(managerToken);
+        candidates = FIXTURES.map(f => differentOrder(orders,before,started,f));
+        if (candidates.every(Boolean)) break;
+        await delay(2500);
+      } while (Date.now() - since < 80000);
+      requireCheck(candidates.every(Boolean), "Both new paid orders were not visible before receipt.");
+      const ids = candidates.map(o => o.id);
+      const statuses = ids.map(() => "AWAITING_ACCEPTANCE");
+      const paid = async () => {
+        const state = await statusFor();
+        requireCheck(state.session_status === "complete" && state.payment_status === "paid" &&
+          state.intent_status === "succeeded" && state.has_payment_error === false, "Provider did not confirm one paid session.");
+        const record = await lookup(true);
+        requireCheck(record.id === saved.id, "Checkout identity changed.");
+        assertPurchase(record,ids,statuses);
+      };
+      await paid();
+      reportCheck("Paid intent succeeded. Two verified supplier orders before receipt refresh.");
+      await checkAccess();
+      const receipt = async () => assertPurchase(await read(API + CHECKOUT + saved.id,{token:customerToken}),ids,statuses);
+      await receipt();
+      for (const [i, id] of ids.entries()) {
+        phase = FIXTURES[i].storeName + " independent pickup";
+        await runSupplierUi(managerPage,id,async status => {
+          statuses[i] = status;
+          await receipt();
+        });
+        reportCheck(FIXTURES[i].storeName + " picked up. Other order remained " + statuses[1-i] + ".");
       }
-      requireCheck(candidate, "No new paid supplier order appeared before the customer receipt was read.");
-      const verified = await read(API + CHECKOUT + saved.id, { token: customerToken });
-      assertPurchase(verified, candidate.id, "AWAITING_ACCEPTANCE");
-      reportCheck("Passed independent Stripe webhook settlement for the exact fixture order.");
-
-      phase = "Assigned supplier dashboard pickup";
-      await runSupplierUi(managerPage, candidate.id);
-      phase = "Customer pickup receipt";
-      const finished = await read(API + CHECKOUT + saved.id, { token: customerToken });
-      assertPurchase(finished, candidate.id, "FULFILLED");
+      phase = "Customer receipt and final inventory";
+      await paid();
+      checkStock(initial,await stock(managerToken));
       await customerPage.context().route(API + CHECKOUT + saved.id, route =>
         route.request().method() === "GET" ? forwardWithoutRedirects(route) : route.abort());
-      const page = await customerPage.goto(FRONTEND + "/checkout?purchase=" + saved.id, { waitUntil: "domcontentloaded" });
-      requireCheck(page?.ok() && new URL(customerPage.url()).origin === FRONTEND, "Customer receipt UI did not load on staging.");
-      await customerPage.getByRole("heading", { name: "Your purchase is confirmed", exact: true }).waitFor();
-      await customerPage.getByText("Order " + candidate.id + " · picked up", { exact: true }).waitFor();
-      await verifyDeployment(config, metadataToken);
+      const page = await customerPage.goto(FRONTEND + "/checkout?purchase=" + saved.id, {waitUntil:"domcontentloaded"});
+      requireCheck(page?.ok() && new URL(customerPage.url()).origin === FRONTEND, "Receipt unavailable.");
+      await customerPage.getByRole("heading",{name:"Your purchase is confirmed",exact:true}).waitFor();
+      for (const [i,id] of ids.entries()) {
+        const card = customerPage.getByRole("article").filter({hasText:FIXTURES[i].storeName});
+        await card.getByText("Order " + id + " · picked up",{exact:true}).waitFor();
+      }
+      await verifyDeployment(config,metadataToken);
+      reportCheck("Both receipt cards show picked up. Net stock minus one at each store, no second deduction.");
     });
   });
 }
@@ -751,7 +783,7 @@ async function main() {
   } finally {
     await browser.close();
   }
-  reportCheck("Completed one sandbox payment, one supplier order and confirmed customer pickup.");
+  reportCheck("Completed one sandbox payment, two supplier orders and two confirmed pickups.");
 }
 
 if (require.main === module) {
@@ -763,7 +795,7 @@ if (require.main === module) {
   });
 }
 module.exports = {
-  expiredUnpaid, pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
+  verifySplit, checkStock, pinnedConfig, validateSample, nextBuild, differentOrder, sandboxLocation, assertPurchase, FIXTURES, runPurchase,
   verifiedSandboxPayment, navigationFrameClass, allowStripeRoute, uniquePayControl,
   isPristineUnpaidProvider, typeStripeField, verifyStripeInputValidity, stripePaymentPost,
   checkoutCookieRead, embeddedWidgetRequest, allowHcaptchaRead, visibleVerification,
