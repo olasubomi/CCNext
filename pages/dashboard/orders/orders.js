@@ -12,6 +12,7 @@ const statusLabel = {
   AWAITING_ACCEPTANCE: "Awaiting acceptance",
   ACCEPTED: "Accepted",
   READY: "Ready for pickup",
+  SHIPPED: "Shipped",
   FULFILLED: "Picked up"
 };
 const nextAction = {
@@ -20,6 +21,27 @@ const nextAction = {
 };
 const confirmPickup = { status: "FULFILLED", label: "Confirm customer pickup" };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function Shipment({ order, pending, advance }) {
+  const destination = order.ship_to;
+  if (!destination) return null;
+  function submit(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    advance(order, "SHIPPED", { carrier: form.get("carrier"), number: form.get("number").trim() });
+  }
+  return <form className={styles.shipment} onSubmit={submit}>
+    <p><strong>Ship to</strong><br />{destination.recipient}<br />{destination.address}<br />
+      {destination.city}, {destination.state} {destination.postal_code}</p>
+    <label>Carrier<select name="carrier" required defaultValue="">
+      <option value="" disabled>Choose carrier</option>
+      {["USPS", "UPS", "FedEx", "DHL"].map(c => <option key={c}>{c}</option>)}
+    </select></label>
+    <label>Tracking number<input name="number" required maxLength={50} pattern="[A-Za-z0-9\-]{6,50}" /></label>
+    <small>Enter the carrier’s tracking number after dispatch. It will appear on the customer receipt.</small>
+    <button disabled={!!pending} className={styles.primary}>Mark shipped</button>
+  </form>;
+}
 
 function Orders() {
   const [orders, setOrders] = useState([]);
@@ -77,16 +99,21 @@ function Orders() {
     };
   }, [load]);
 
-  async function advance(order, target) {
+  async function advance(order, target, tracking) {
     if (locked.current) return;
     const request = ++sequence.current;
     locked.current = true;
     setPending(order.id);
     setError("");
     try {
-      const { data } = await api.patch(path + "/" + order.id, { status: target });
+      const { data } = await api.patch(path + "/" + order.id, { status: target, tracking });
       if (sequence.current === request) {
-        setOrders(current => current.map(row => row.id === data.id ? { ...row, status: data.status } : row));
+        setOrders(current => current.map(row => row.id === data.id
+          ? { ...row, status: data.status, tracking: data.tracking, ship_to: undefined } : row));
+        if (order.method === "SHIPPING" && data.status === "ACCEPTED") {
+          locked.current = false;
+          await load();
+        }
       }
     } catch (err) {
       if (sequence.current === request) showError(err);
@@ -111,14 +138,17 @@ function Orders() {
     </p>}
     <div className={styles.orders}>
       {orders.map(order => {
-        const action = order.status === "READY" && order.method === "PICKUP"
+        const shipping = order.method === "SHIPPING";
+        const action = shipping && order.status !== "AWAITING_ACCEPTANCE" ? null : order.status === "READY" && order.method === "PICKUP"
           ? confirmPickup
           : nextAction[order.status];
         return <article key={order.id} className={styles.card}>
           <div className={styles.cardHeading}><h2>{order.store_name}</h2><strong aria-live="polite">{statusLabel[order.status] || order.status}</strong></div>
-          <p className={styles.meta}>Order {order.id} · {order.method === "DELIVERY" ? "Driver pickup" : "Customer pickup"}</p>
+          <p className={styles.meta}>Order {order.id} · {shipping ? (order.shipping_source === "SUPPLIER_DIRECT" ? "Supplier ships direct" : "Warehouse shipping") : order.method === "DELIVERY" ? "Driver pickup" : "Customer pickup"}</p>
           <ul>{order.items.map((item, index) => <li key={index}><span>{item.name}</span><span>× {item.quantity}</span></li>)}</ul>
           <p className={styles.total}><span>Supplier total</span><strong>{usd.format(order.total_cents / 100)}</strong></p>
+          {shipping && order.status === "ACCEPTED" && <Shipment order={order} pending={pending} advance={advance} />}
+          {order.tracking && <p>Tracking · {order.tracking.carrier} <strong>{order.tracking.number}</strong></p>}
           {action && <button className={styles.primary} disabled={!!pending} onClick={() => advance(order, action.status)}>
             {pending === order.id ? "Saving…" : action.label}
           </button>}
@@ -134,7 +164,7 @@ export default function SupplierOrdersPage() {
   return <>
     <Head><title>Supplier orders · Chop Chow</title></Head>
     <Header /><Header2 />
-    <main className={styles.page}><div className={styles.content}>
+    <main className={styles.page} data-hj-suppress=""><div className={styles.content}>
       <Link href="/dashboard">Back to dashboard</Link>
       <Orders key={userId || "guest"} />
     </div></main>

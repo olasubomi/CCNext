@@ -25,3 +25,6 @@
 .secondary { background: white; border: 1px solid #a5bcb1; color: #175b44; margin: .5em .5em 0 0; }
 .orderId, .meta { font-size: .88em; color: #435f5a; }
 .orderId { background: #e0f5e8; border-radius: .4em; padding: .5em; margin: .6em 0 0; }
+.methods { flex-wrap: wrap; row-gap: .25rem; }
+.destination { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; }
+.destination label { min-width: 0; }

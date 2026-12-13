@@ -20,3 +20,6 @@
 .content button:focus-visible, .content a:focus-visible { outline: 3px solid #176e4f; outline-offset: 3px; }
 .content button:disabled { opacity: .55; cursor: default; }
 .error { color: #852b24; }
+.shipment, .shipment label { display: grid; gap: .5rem; min-width: 0; }
+.shipment { gap: 1rem; }
+.shipment input, .shipment select { width: 100%; min-width: 0; min-height: 44px; border: 1px solid #8b9b94; border-radius: .45rem; padding: .55rem; font: inherit; background: white; color: #12242e; }
