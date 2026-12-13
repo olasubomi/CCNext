@@ -2,8 +2,16 @@
 
 const { readFileSync } = require("node:fs");
 const { API, readAccounts } = require("./staging-login.cjs");
-const { backendRef, read, onAccountApi, RECOVERY_RUN, PURCHASE } = require("./staging-purchase-smoke.cjs");
-const { hasFixture } = require("./staging-stripe-attestation.cjs");
+const { backendRef, read, onAccountApi, FIXTURES, PURCHASE: single } = require("./staging-purchase-smoke.cjs");
+const PURCHASE = {...single, items:FIXTURES.map(({store,item}) => ({store,item,quantity:1}))};
+function hasFixture(data) {
+  return data.currency === "USD" && data.total_cents === 1050 && data.fulfillment?.method === "PICKUP" &&
+    data.fulfillment.region === PURCHASE.region && data.suppliers?.length === 2 && FIXTURES.every((f,i) => {
+      const supplier = data.suppliers.find(g => g.store === f.store);
+      return supplier?.total_cents === [630,420][i] && supplier.line_items?.length === 1 &&
+        supplier.line_items[0].item === f.item && supplier.line_items[0].quantity === 1;
+    });
+}
 
 const sessionStatuses = new Set(["open", "complete", "expired"]);
 const paymentStatuses = new Set(["paid", "unpaid", "no_payment_required"]);
@@ -55,9 +63,9 @@ async function inspect(customer, metadataToken, backendSha) {
     phase = "exact_pickup_quote";
     const quote = await read(API + "/api/order/checkout/quote", { method: "POST", body: PURCHASE });
     requireCheck(hasFixture(quote) && /^[a-f0-9]{64}$/.test(quote.quote_hash || ""));
-    phase = "resume_only_replacement_checkout";
+    phase = "resume_only_two_store_checkout";
     const saved = await read(API + "/api/order/createOrder", {
-      method: "POST", token, retryKey: "staging-pickup-" + RECOVERY_RUN + "-replacement-1",
+      method: "POST", token, retryKey: "staging-pickup-two-20261213-01",
       body: { ...PURCHASE, quote_hash: quote.quote_hash, resume_only: true },
     });
     requireCheck(hasFixture(saved) && /^[a-f0-9]{24}$/.test(saved.id || "") && existingCheckoutStatuses.has(saved.status));
@@ -69,7 +77,9 @@ async function inspect(customer, metadataToken, backendSha) {
     const facts = providerFacts(body);
     requireCheck(await backendRef(metadataToken) === backendSha);
     requireCheck(Array.isArray(saved.orders));
-    report({ stored_checkout_status: saved.status, supplier_orders: saved.orders.length, ...facts });
+    report({ stored_checkout_status: saved.status, supplier_orders: saved.orders.length,
+      both_fulfilled: saved.orders.length === 2 && new Set(saved.orders.map(o => o.id)).size === 2 &&
+        FIXTURES.every(f => saved.orders.some(o => o.store === f.store && o.status === "FULFILLED")), ...facts });
   });
 }
 
