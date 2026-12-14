@@ -36,32 +36,30 @@ export default function ForgotPassword() {
 
   return (
     <div className={styles.forgot_password}>
-      <div className={styles.login_top}>
+      <div className={styles.recovery_header}>
         <Link href="/">
-          <Image src={imgLogo} alt="Chop Chow home" className={styles.login_main_logo_img} />
+          <Image src={imgLogo} alt="Chop Chow home" priority />
         </Link>
         <Link href="/login">Back to login</Link>
       </div>
-      <h2>Forgot Password</h2>
-      <h3>Enter your email address to request password reset instructions.</h3>
+      <h1>Forgot your password?</h1>
+      <p>Enter the email you use for Chop Chow. If it matches an account, we’ll send you a reset link.</p>
       <form onSubmit={submit}>
-        <div className={styles.login_form}>
-          <div className={styles.login_form_group}>
-            <label htmlFor="reset-email" className={styles.login_form_label}>Email</label>
-            <input
-              id="reset-email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              placeholder="Your email"
-              required
-              onChange={event => {
-                setEmail(event.target.value);
-                setResult(null);
-              }}
-              className={styles.login_form_input}
-            />
-          </div>
+        <div className={styles.login_form_group}>
+          <label htmlFor="reset-email" className={styles.login_form_label}>Email</label>
+          <input
+            id="reset-email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            placeholder="Your email"
+            required
+            onChange={event => {
+              setEmail(event.target.value);
+              setResult(null);
+            }}
+            className={styles.login_form_input}
+          />
         </div>
         {result?.ok === false && <p className="msg-err" role="alert">{result.message}</p>}
         {result?.ok === true && !open && <p className="msg-success" role="status">{result.message}</p>}
@@ -69,8 +67,6 @@ export default function ForgotPassword() {
           {sending ? "Sending…" : "Send reset link"}
         </button>
       </form>
-      <h3 className={styles.login_new}>I remember my password</h3>
-      <Link href="/login" className={styles.login_button1}>Log In</Link>
       {open && <ForgotPasswordVerifier message={result.message} open={open} setOpen={setOpen} />}
     </div>
   );
