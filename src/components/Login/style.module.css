@@ -661,39 +661,85 @@
 }
 
 .forgot_password {
-  justify-self: center;
-  width: 516px;
-  height: max-content;
-  padding: 2rem;
-
-  background: #FFFFFF;
-  border-radius: 0px;
-  display: grid;
-  grid-gap: 1rem;
-  animation: slidefromright .3s ease-in-out;
-  border-radius: 3px;
-  grid-template-columns: 1fr;
-  overflow: hidden;
-}
-
-.forgot_password>h2 {
-  font-style: normal;
-  font-weight: 500;
-  font-size: 20px;
-  line-height: 24px;
-
-  color: #000000;
-}
-
-.forgot_password>h3 {
-  font-style: normal;
-  font-weight: 500;
+  box-sizing: border-box;
+  width: min(100%, 480px);
+  margin: 0 auto;
+  padding: clamp(24px, 8vh, 88px) 24px;
+  color: #252525;
   font-size: 16px;
-  line-height: 19px;
+  line-height: 1.5;
+}
 
-  color: #000000;
-  margin: 1rem 0;
-  cursor: pointer;
+.recovery_header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 36px;
+}
+
+.recovery_header img {
+  display: block;
+  width: 112px;
+  height: auto;
+}
+
+.recovery_header a {
+  color: #186438;
+  font-size: 15px;
+  text-decoration: underline;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.forgot_password h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  margin-bottom: 12px;
+}
+
+.forgot_password .login_form_group {
+  margin: 24px 0 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.forgot_password label {
+  font-size: 15px;
+  color: #252525;
+}
+
+.forgot_password input {
+  min-width: 0;
+  font: inherit;
+}
+
+.forgot_password :focus-visible {
+  outline: 2px solid #186438;
+  outline-offset: 3px;
+}
+
+.forgot_password button {
+  margin-top: 8px;
+  font-size: 16px;
+  background: #186438;
+}
+
+.forgot_password button:disabled {
+  background: #526a5c;
+  cursor: not-allowed;
+}
+
+.login_col_2 .login_options {
+  box-sizing: border-box;
+  padding: 0 24px 24px;
+  max-width: 480px;
+  margin: 0 auto;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  color: #555;
 }
 
 .show {
@@ -724,22 +770,6 @@
 
   }
 
-
-  .forgot_password {
-    justify-self: center;
-    width: 516px;
-    height: max-content;
-    padding: 2rem;
-
-    background: #FFFFFF;
-    border-radius: 0px;
-    display: grid;
-    grid-gap: 1rem;
-    animation: slidefromright .3s ease-in-out;
-    border-radius: 3px;
-    grid-template-columns: 1fr;
-    overflow: hidden;
-  }
 
   .blue {
     background: #3B5998;
@@ -1088,7 +1118,8 @@
     display: flex;
     position: 'relative';
     flex-wrap: wrap;
-    width: 240px;
+    box-sizing: border-box;
+    width: min(260px, calc(100vw - 8rem));
     margin-top: 9.5rem;
     margin-left: 5rem;
     z-index: 1000;
