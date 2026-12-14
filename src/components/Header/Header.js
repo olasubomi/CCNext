@@ -179,7 +179,7 @@ function Header(props) {
   const getAllNotifications = async () => {
     try {
       const response = await axios.get(`/user/notifications`);
-      setNotifications(Array.isArray(response?.data?.data) ? response.data.data : []);
+      setNotifications(Array.isArray(response?.data?.data) ? response.data.data.filter(entry => typeof entry?.message === "string") : []);
     } catch (err) {
       console.log(err);
     }
