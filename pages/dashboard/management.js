@@ -32,6 +32,7 @@ import Switch from "@mui/material/Switch";
 import { toast } from "react-toastify";
 import dayjs from "dayjs";
 import { SubAdmins } from "../../src/components/management";
+import ShippingOverview from "../../src/components/management/ShippingOverview";
 
 const List = [
   {
@@ -547,6 +548,7 @@ const Management = ({ storeId, routeReady }) => {
               >
                 Purchasing inventory
               </Link>
+              <ShippingOverview storeId={storeId} overview={access.shippingOverview} />
           <div className={styles.flex}>
             {matches ? (
               <>
