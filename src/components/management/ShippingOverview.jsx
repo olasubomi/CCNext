@@ -1,4 +1,5 @@
 import styles from "../dashboard/purchasingInventory.module.css";
+import management from "../dashboard/management.module.css";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const sources = new Map([
@@ -13,7 +14,7 @@ export default function ShippingOverview({ storeId, overview }) {
     [overview.feeCents, overview.taxBps].every(n => Number.isSafeInteger(n) && n >= 0) &&
     overview.taxBps <= 10000;
   return (
-    <section className={styles.offer} aria-labelledby="shipping-overview">
+    <section className={`${styles.offer} ${management.shippingOverview}`} aria-labelledby="shipping-overview">
       <h3 id="shipping-overview">Shipping &amp; fulfillment</h3>
       {configured ? (
         <>
