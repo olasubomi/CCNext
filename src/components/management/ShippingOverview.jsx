@@ -1,6 +1,8 @@
+import dynamic from "next/dynamic";
 import styles from "../dashboard/purchasingInventory.module.css";
 import management from "../dashboard/management.module.css";
 
+const SupplierDirectory = dynamic(() => import("./SupplierDirectory"), { ssr: false });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const sources = new Map([
   ["SUPPLIER_DIRECT", "Vendor ships directly"],
@@ -14,6 +16,7 @@ export default function ShippingOverview({ storeId, overview }) {
     [overview.feeCents, overview.taxBps].every(n => Number.isSafeInteger(n) && n >= 0) &&
     overview.taxBps <= 10000;
   return (
+    <>
     <section className={`${styles.offer} ${management.shippingOverview}`} aria-labelledby="shipping-overview">
       <h3 id="shipping-overview">Shipping &amp; fulfillment</h3>
       {configured ? (
@@ -32,5 +35,7 @@ export default function ShippingOverview({ storeId, overview }) {
           {" "}Confirm the fulfillment source, offers, ZIP codes, fee and tax rate with your administrator.</p>
       )}
     </section>
+    <SupplierDirectory key={storeId} />
+    </>
   );
 }

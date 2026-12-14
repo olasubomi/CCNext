@@ -1,0 +1,24 @@
+.directory {
+  font-size: 16px;
+  line-height: 1.5;
+  padding: 16px;
+  border: 1px solid #d6d1c8;
+  border-radius: 8px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+  color: #252525;
+}
+.directory summary, .directory legend { font-weight: 600; color: #186438; }
+.directory summary { cursor: pointer; padding: 10px 0; }
+.directory p { margin: 10px 0; }
+.directory fieldset { border: 0; min-width: 0; margin: 18px 0; padding: 0; }
+.directory form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 12px; align-items: end; margin: 12px 0; }
+.directory input, .directory button { font: inherit; min-height: 44px; padding: 8px; border-radius: 6px; }
+.directory input { box-sizing: border-box; width: 100%; display: block; border: 1px solid #817c73; }
+.directory button { cursor: pointer; color: white; background: #186438; border: 0; margin: 8px 8px 0 0; }
+.directory button:disabled { opacity: 0.6; cursor: default; }
+.directory ul { max-height: 320px; overflow: auto; padding: 0; list-style: none; }
+.directory li { border-bottom: 1px solid #ddd; padding: 12px 0; }
+.directory li button, .preview button:last-child { background: white; color: #186438; border: 1px solid; }
+.directory [role=alert] { color: #922626; }
+.preview { background: #ecf7ef; padding: 14px; border-radius: 6px; }

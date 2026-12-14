@@ -2,6 +2,7 @@
 
 from playwright.sync_api import sync_playwright
 from urllib.parse import urlparse
+import os
 
 store = "a" * 24
 access = dict(canEditProfile=True, canManageStaff=True)
@@ -67,4 +68,30 @@ with sync_playwright() as p:
                 assert panel.evaluate(
                     "e=>e.scrollWidth<=e.clientWidth && e.getBoundingClientRect().right<=innerWidth"
                 )
+                directory = page.locator("details[data-hj-suppress]")
+                directory.locator("summary").click()
+                directory.get_by_label("Supplier", exact=True).fill("Test seller")
+                directory.get_by_label("Product", exact=True).fill("Cups")
+                directory.get_by_text("Add lead", exact=True).click()
+                upload = directory.locator("input[type=file]")
+                csv = dict(
+                    name="leads.csv",
+                    mimeType="text/csv",
+                    buffer=b"Supplier,Product\nTest seller,Cups\nNew seller,Soap",
+                )
+                upload.set_input_files(csv)
+                directory.get_by_text("1 ready · 1 skipped").wait_for(timeout=5000)
+                directory.get_by_text("Cancel", exact=True).click()
+                upload.set_input_files(csv)
+                directory.get_by_text("Import valid leads").click()
+                directory.get_by_text("Supplier directory · 2 leads").wait_for()
+                with page.expect_download() as download:
+                    directory.get_by_text("Download all leads as CSV").click()
+                assert download.value.path().read_text().count("Unverified") == 2
+                assert directory.evaluate("e=>e.scrollWidth<=e.clientWidth")
+                if os.getenv("LEAD_TEST_XLSX"):
+                    upload.set_input_files(os.environ["LEAD_TEST_XLSX"])
+                    directory.get_by_text("11 ready · 1 skipped").wait_for(timeout=7000)
+            else:
+                assert not page.get_by_text("Supplier directory", exact=False).count()
     b.close()
