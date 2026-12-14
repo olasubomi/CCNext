@@ -1,13 +1,75 @@
-import { useState } from "react";
+import api from "../../util/Api";
+import { useEffect, useState } from "react";
 import { exportLeads, fileRows, keyFor, review } from "../../util/supplierLeads.mjs";
 import styles from "./supplierDirectory.module.css";
 
-export default function SupplierDirectory() {
+export default function SupplierDirectory({ storeId, storage }) {
   const [leads, setLeads] = useState([]);
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [saved, setSaved] = useState(null);
+  const [conflict, setConflict] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const endpoint = "/stores/manage/" + encodeURIComponent(storeId) + "/supplier-leads";
+  const dirty = storage && saved && saved.leads !== leads;
+  const locked = busy || !!pending || (storage && !saved);
+
+  useEffect(() => {
+    if (!storage || !opened) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setBusy(true);
+    setError("");
+    api.get(endpoint, { signal }).then(({ data }) => {
+      if (signal.aborted) return;
+      if (!Array.isArray(data?.leads) || !Number.isSafeInteger(data.revision)) throw new Error();
+      setSaved(data);
+      setLeads(data.leads);
+      setConflict(false);
+      setQuery("");
+    }).catch(e => {
+      if (signal.aborted) return;
+      if ([401, 403, 404].includes(e.response?.status)) setDenied(true);
+      else setError("Could not load the saved list. Try again.");
+    }).finally(() => { if (!signal.aborted) setBusy(false); });
+    return () => controller.abort();
+  }, [endpoint, storage, opened, reload]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(event) { event.preventDefault(); event.returnValue = ""; }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await api.put(endpoint, { revision: saved.revision, leads });
+      if (data?.revision !== saved.revision + 1) throw new Error();
+      setSaved({ revision: data.revision, leads });
+    } catch (e) {
+      const status = e.response?.status;
+      if ([401, 403, 404].includes(status)) setDenied(true);
+      else if (status === 409) {
+        setConflict(true);
+        setError("The saved list changed. Download your edits before loading the latest version.");
+      } else setError(status === 400 ? "Check field values and list size before saving." : "Save not confirmed. Your edits are still here.");
+    } finally { setBusy(false); }
+  }
+
+  function loadLatest() {
+    if (dirty && !window.confirm("Discard unsaved changes and reload the saved list?")) return;
+    setPending(null);
+    setReload(value => value + 1);
+  }
+
+  if (denied) return <p role="alert">Supplier directory access is unavailable. Reopen the store to check access.</p>;
   const visible = leads.filter(row => [row.supplier, row.product, row.platform].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
 
   function add(event) {
@@ -44,10 +106,18 @@ export default function SupplierDirectory() {
   }
 
   return (
-    <details className={styles.directory} data-hj-suppress="">
+    <details onToggle={e => { if (e.currentTarget.open) setOpened(true); }} className={styles.directory} data-hj-suppress="">
       <summary>Supplier directory · {leads.length} leads</summary>
-      <p>Private working list. Download a CSV before leaving this store or refreshing. Leads stay unverified and cannot publish products.</p>
-      <fieldset disabled={busy || !!pending}>
+      <p>These leads are unverified. Adding a lead does not publish a product or contact a supplier.</p>
+      {storage ? (
+        <div>
+          <p role="status">{busy ? "Working…" : !saved ? "Saved list unavailable" :
+            dirty ? "Unsaved changes" : saved.revision ? "Saved version " + saved.revision : "No saved leads yet"}</p>
+          <button type="button" disabled={locked || !dirty || conflict} onClick={save}>Save private list</button>
+          {(!saved || conflict || dirty) && <button type="button" disabled={busy || !!pending} onClick={loadLatest}>Reload saved list</button>}
+        </div>
+      ) : <p>Local preview only. Download a CSV before leaving this store or refreshing.</p>}
+      <fieldset disabled={locked || conflict}>
         <legend>Add a supplier product</legend>
         <form onSubmit={add}>
           <label>Supplier<input required name="supplier" /></label>
@@ -60,7 +130,7 @@ export default function SupplierDirectory() {
         <label>Import CSV or Excel<input type="file" accept=".csv,.xlsx" onChange={preview} /></label>
         <p>Use Supplier and Product columns on the first sheet. Platform, Email and URL are optional. Prices and approval flags are ignored. Up to 500 rows and 3 MB.</p>
       </fieldset>
-      {busy && <p role="status">Reading file…</p>}
+      {busy && !storage && <p role="status">Reading file…</p>}
       {error && <p role="alert">{error}</p>}
       {pending && <div className={styles.preview}>
         <strong role="status">{pending.accepted.length} ready · {pending.issues.length} skipped</strong>
@@ -80,7 +150,7 @@ export default function SupplierDirectory() {
         <ul>{visible.map(r => <li key={keyFor(r)}>
           <strong>{r.supplier}</strong> · {r.product} {r.platform && " · " + r.platform}
           <div>{r.email}</div><div>{r.url}</div>
-          <button type="button" disabled={busy || !!pending} onClick={() => setLeads(leads.filter(item => item !== r))}>Remove from list</button>
+          <button type="button" disabled={locked || conflict} onClick={() => setLeads(leads.filter(item => item !== r))}>Remove from list</button>
         </li>)}</ul>
       </>}
     </details>

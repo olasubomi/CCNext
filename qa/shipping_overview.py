@@ -14,6 +14,18 @@ def mock(r):
         return r.abort()
     if not u.path.startswith("/api/"):
         return r.continue_()
+    if u.path.endswith("/manage/" + store + "/supplier-leads"):
+        assert access["shippingOverview"].get("leadStorage")
+        if r.request.method == "GET":
+            return r.fulfill(json=saved)
+        assert r.request.method == "PUT"
+        payload = r.request.post_data_json
+        assert set(payload) == {"revision", "leads"}
+        if save_error:
+            return r.fulfill(status=save_error, json={})
+        assert payload["revision"] == saved["revision"]
+        saved.update(revision=saved["revision"] + 1, leads=payload["leads"])
+        return r.fulfill(json={"revision": saved["revision"]})
     if u.path.endswith("/manage/" + store):
         return r.fulfill(
             json={
@@ -94,4 +106,46 @@ with sync_playwright() as p:
                     directory.get_by_text("11 ready · 1 skipped").wait_for(timeout=7000)
             else:
                 assert not page.get_by_text("Supplier directory", exact=False).count()
+        saved = {"revision": 0, "leads": []}
+        save_error = 0
+        access["shippingOverview"] = dict(store=store, state="UNSET", leadStorage=True)
+        page.reload(wait_until="networkidle")
+        directory = page.locator("details[data-hj-suppress]")
+        directory.locator("summary").click()
+        directory.get_by_label("Supplier", exact=True).fill("Private demo")
+        directory.get_by_label("Product", exact=True).fill("Rice")
+        directory.get_by_text("Add lead", exact=True).click()
+        save = directory.get_by_text("Save private list", exact=True)
+        save.click()
+        directory.get_by_text("Saved version 1").wait_for(timeout=5000)
+        assert saved["leads"][0]["supplier"] == "Private demo"
+        page.reload(wait_until="networkidle")
+        directory.locator("summary").click()
+        directory.get_by_text("Private demo", exact=True).wait_for()
+        directory.get_by_label("Supplier", exact=True).fill("Other demo")
+        directory.get_by_label("Product", exact=True).fill("Cups")
+        directory.get_by_text("Add lead", exact=True).click()
+        save_error = 500
+        save.click()
+        directory.get_by_text("Save not confirmed", exact=False).wait_for()
+        assert directory.get_by_text("Other demo", exact=True).is_visible()
+        save_error = 409
+        save.click()
+        directory.get_by_text("The saved list changed", exact=False).wait_for()
+        assert save.is_disabled()
+        assert directory.get_by_text("Download all leads as CSV").is_enabled()
+        page.once("dialog", lambda d: d.accept())
+        directory.get_by_text("Reload saved list", exact=True).click()
+        directory.get_by_text("Saved version 1").wait_for()
+        assert directory.get_by_text("Other demo", exact=True).count() == 0
+        directory.get_by_text("Remove from list", exact=True).click()
+        save_error = 403
+        save.click()
+        page.get_by_text(
+            "Supplier directory access is unavailable", exact=False
+        ).wait_for()
+        assert not directory.count()
+        print(
+            w, "save, reopen, failed save, conflict, reload and revoked access passed"
+        )
     b.close()

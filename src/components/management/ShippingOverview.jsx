@@ -35,7 +35,7 @@ export default function ShippingOverview({ storeId, overview }) {
           {" "}Confirm the fulfillment source, offers, ZIP codes, fee and tax rate with your administrator.</p>
       )}
     </section>
-    <SupplierDirectory key={storeId} />
+    <SupplierDirectory key={storeId + ":" + overview.leadStorage} storeId={storeId} storage={overview.leadStorage === true} />
     </>
   );
 }
