@@ -922,3 +922,18 @@ cursor: pointer;
     width: 100%;
   }
 }
+
+.shippingOverview {
+  margin: 12px 0 20px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #252525;
+}
+
+.shippingOverview h3 {
+  font-size: 20px;
+}
+
+.shippingOverview dt {
+  font-weight: 600;
+}

@@ -10,6 +10,7 @@ import styles from "../../src/components/Checkout/verifiedCheckout.module.css";
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const money = cents => dollars.format(cents / 100);
+const methods = { PICKUP: "Pickup", DELIVERY: "Delivery", SHIPPING: "Shipping" };
 const statusText = {
   DRAFT: "Checkout saved", PAYMENT_PENDING: "Verifying payment", PAYMENT_VERIFIED: "Your purchase is confirmed",
   REQUIRES_ACTION: "Complete your payment", RETRY_PAYMENT: "Your payment did not go through",
@@ -39,6 +40,7 @@ function attemptKey(hash) {
   return { slot, key };
 }
 function Summary({ quote }) {
+  const shipped = quote.fulfillment?.method === "SHIPPING";
   return <section className={styles.summary} aria-label="Receipt">
     <h2>{quote.status === "PAYMENT_VERIFIED" ? "Payment receipt" : "Order summary"}</h2>
     {quote.suppliers.map(s => {
@@ -52,17 +54,18 @@ function Summary({ quote }) {
         {s.line_items.map(line => <div className={styles.row} key={line.item}>
           <span>{line.item_name} <small>× {line.quantity}</small></span><span>{money(line.subtotal_cents)}</span>
         </div>)}
-        {s.delivery_cents > 0 && <div className={styles.row}><span>Delivery</span><span>{money(s.delivery_cents)}</span></div>}
+        {s.delivery_cents > 0 && <div className={styles.row}><span>{shipped ? "Shipping" : "Delivery"}</span><span>{money(s.delivery_cents)}</span></div>}
         {s.discount_cents > 0 && <div className={styles.row}><span>Discount</span><span>−{money(s.discount_cents)}</span></div>}
         <div className={styles.row}><span>Tax</span><span>{money(s.tax_cents)}</span></div>
         <div className={styles.row}><strong>Supplier total</strong><strong>{money(s.total_cents)}</strong></div>
         {order && <p className={styles.orderId}>Order {order.id} · {orderLabel}</p>}
+        {order?.tracking && <p>Tracking · {order.tracking.carrier} <strong>{order.tracking.number}</strong></p>}
       </article>;
     })}
     <div className={styles.bill}>
       <div className={styles.row}><span>Items subtotal</span><span>{money(quote.item_subtotal_cents)}</span></div>
       {quote.discount_cents > 0 && <div className={styles.row}><span>Discount</span><span>−{money(quote.discount_cents)}</span></div>}
-      <div className={styles.row}><span>Delivery fees</span><span>{money(quote.delivery_cents)}</span></div>
+      <div className={styles.row}><span>{shipped ? "Shipping" : "Delivery fees"}</span><span>{money(quote.delivery_cents)}</span></div>
       <div className={styles.row}><span>Tax</span><span>{money(quote.tax_cents)}</span></div>
       <div className={styles.total}><strong>Total · USD</strong><strong>{money(quote.total_cents)}</strong></div>
     </div>
@@ -109,8 +112,10 @@ function Receipt({ id, back, onSignIn }) {
     {signIn && <button className={styles.primary} onClick={onSignIn}>Sign in to view checkout</button>}
     {group && <>
       <p className={styles.meta}>Checkout {id}</p>
-      <p>{group.fulfillment?.method === "PICKUP" ? "Pickup" : "Delivery"}{location && ` · ${location}`}</p>
-      {group.fulfillment?.address && <p>{group.fulfillment.address}, {group.fulfillment.postal_code}</p>}
+      <p>{methods[group.fulfillment?.method]}{group.fulfillment?.method !== "SHIPPING" && location && ` · ${location}`}</p>
+      {group.fulfillment?.method === "SHIPPING" ?
+        <p>{group.fulfillment.recipient}<br />{group.fulfillment.address}<br />{group.fulfillment.city}, {group.fulfillment.state} {group.fulfillment.postal_code}</p>
+        : group.fulfillment?.address && <p>{group.fulfillment.address}, {group.fulfillment.postal_code}</p>}
       {group.status === "DRAFT" && <p>{group.payment_configured ? "Your basket is saved. Continue to Stripe to make one payment for your basket." : "Your basket is saved. Stripe test payments are awaiting setup on staging."}</p>}
       {group.status === "PAYMENT_PENDING" && <p role="status">{state === "RETRY_PAYMENT" ? "Stripe could not confirm your payment. Retry using this checkout." : "We’ll check the same payment again. You can also return to Stripe to finish."}</p>}
       {group.status === "PAYMENT_VERIFIED" && <p>One payment covers {group.orders.length} supplier {group.orders.length === 1 ? "order" : "orders"}. Each supplier has its own order number below.</p>}
@@ -127,7 +132,7 @@ function readReturnDraft(key) {
   if (typeof window === "undefined") return null;
   try {
     const value = JSON.parse(sessionStorage.getItem(key));
-    if (value?.expires > Date.now() && validRegion(value.region) && ["PICKUP", "DELIVERY"].includes(value.method)) {
+    if (value?.expires > Date.now() && validRegion(value.region) && Object.hasOwn(methods, value.method)) {
       const request = JSON.parse(value.requestKey || "null");
       return { ...value, items: Array.isArray(request?.items) ? request.items : [] };
     }
@@ -142,6 +147,9 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   const [returnDraft] = useState(() => readReturnDraft(draftKey));
   const [method, setMethod] = useState(returnDraft?.method || "PICKUP");
   const [address, setAddress] = useState(returnDraft?.address || ""), [zip, setZip] = useState(returnDraft?.zip || "");
+  const [recipient, setRecipient] = useState("");
+  const [city, setCity] = useState("");
+  const [stateCode, setStateCode] = useState("");
   const [offers, setOffers] = useState(null), [selected, setSelected] = useState(returnDraft?.selected || {});
   const [quote, setQuote] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [needLogin, setNeedLogin] = useState(false);
@@ -189,11 +197,15 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   });
   const regions = new Set(basketLines.flatMap(({ offer }) => offer ? [offer.region] : []));
   const region = regions.size === 1 ? regions.values().next().value : "";
+  const shipping = method === "SHIPPING";
+  const canShip = basketLines.length > 0 && basketLines.every(({offer}) => offer?.shipping_enabled === true) &&
+    new Set(basketLines.map(({offer}) => offer.store)).size === 1;
   const methodFlag = method === "PICKUP" ? "pickup_enabled" : "delivery_enabled";
-  const methodUnavailable = basketLines.some(({ offer }) => offer?.[methodFlag] === false);
+  const methodUnavailable = shipping ? !canShip : basketLines.some(({ offer }) => offer?.[methodFlag] === false);
   const ready = Boolean(region) && !methodUnavailable && basketLines.every(({ line, offer }) =>
     offer && Number.isInteger(line.quantity) && line.quantity > 0);
-  const request = { region, method, address: method === "DELIVERY" ? address.trim() : "", postal_code: method === "DELIVERY" ? zip : "",
+  const request = { region, method, address: method !== "PICKUP" ? address.trim() : "", postal_code: method !== "PICKUP" ? zip : "",
+    ...(shipping && { recipient: recipient.trim(), city: city.trim(), state: stateCode }),
     items: basketLines.map(({ line, offer }) => ({ item: line.item, store: offer?.store || "", quantity: line.quantity })) };
   const requestKey = JSON.stringify(request);
   const latest = useRef(requestKey);
@@ -209,7 +221,11 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
   }, [returnDraft, ready, requestKey]);
   function signInWithBasket() {
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ region, method, zip, address, selected, requestKey, expires: Date.now() + 30 * 60000 }));
+      // Preserve selections through sign-in without persisting shipping contact details.
+      const draft = shipping
+        ? { region, method, selected, requestKey: JSON.stringify({ items: request.items }) }
+        : { region, method, zip, address, selected, requestKey };
+      sessionStorage.setItem(draftKey, JSON.stringify({ ...draft, expires: Date.now() + 30 * 60000 }));
     } catch { /* Sign-in remains available when storage is full. */ }
     onSignIn();
   }
@@ -270,11 +286,25 @@ function Basket({ sampleMode, onSaved, onSignIn }) {
         </section>
         {regions.size > 1 && <p role="alert" className={styles.error}>Your selected suppliers serve different regions. Place a separate order for each region.</p>}
         <fieldset className={styles.methods}><legend>Fulfillment</legend>
-          {["PICKUP","DELIVERY"].map(v => <label key={v}><input type="radio" name="method" checked={method === v} onChange={() => setMethod(v)} />{v === "PICKUP" ? "Pickup" : "Delivery"}</label>)}
+          {Object.keys(methods).filter(v => v !== "SHIPPING" || canShip || shipping).map(v => <label key={v}><input type="radio" name="method" checked={method === v} onChange={() => {
+              if (shipping || v === "SHIPPING") { setAddress(""); setZip(""); }
+              setMethod(v);
+              setError("");
+            }} />{methods[v]}</label>)}
         </fieldset>
         {regions.size <= 1 && methodUnavailable && <p role="alert" className={styles.error}>
-          At least one selected supplier does not offer {method === "PICKUP" ? "pickup" : "delivery"}.
+          {shipping ? "Choose eligible items from one store to ship together." : "At least one selected supplier does not offer " + methods[method].toLowerCase() + "."}
         </p>}
+        {shipping && <>
+          <p className={styles.notice}>US shipping · Review your address to check availability and shipping costs. If you sign in later, re-enter your address for privacy.</p>
+          <label>Recipient name<input required maxLength={100} autoComplete="shipping name" value={recipient} onChange={e => setRecipient(e.target.value)} /></label>
+          <label>Street address and apartment<input required minLength={3} maxLength={200} autoComplete="shipping street-address" value={address} onChange={e => setAddress(e.target.value)} /></label>
+          <label>City<input required maxLength={100} autoComplete="shipping address-level2" value={city} onChange={e => setCity(e.target.value)} /></label>
+          <div className={styles.destination}>
+            <label>State<input required placeholder="NC" pattern="[A-Z]{2}" maxLength={2} autoComplete="shipping address-level1" value={stateCode} onChange={e => setStateCode(e.target.value.toUpperCase())} /></label>
+            <label>ZIP code<input required inputMode="numeric" pattern="[0-9]{5}" maxLength={5} autoComplete="shipping postal-code" value={zip} onChange={e => setZip(e.target.value)} /></label>
+          </div>
+        </>}
         {method === "DELIVERY" && <><label>Full delivery address<input value={address} maxLength={300} minLength={3} autoComplete="street-address" required onChange={e => setAddress(e.target.value)} /></label>
           <label>ZIP code<input value={zip} pattern="[0-9]{5}" inputMode="numeric" maxLength={5} autoComplete="postal-code" required onChange={e => setZip(e.target.value)} /></label></>}
         <button className={styles.primary} disabled={!ready || busy}>{busy ? "Checking…" : "Review supplier totals"}</button>
@@ -301,7 +331,7 @@ export default function Checkout() {
     return router.push(sampleMode ? "/checkout?sample=1" : "/checkout");
   };
   return <><Head><title>Checkout · Chop Chow</title></Head><Header /><Header2 />
-    <main className={styles.page}><div className={styles.panel}>
+    <main className={styles.page} data-hj-suppress=""><div className={styles.panel}>
       <Link href="/cart">Back to cart</Link>
       {router.isReady && (typeof purchase === "string" ? <Receipt key={purchase} id={purchase} back={back} onSignIn={onSignIn} /> :
         <Basket key={String(sampleMode)} sampleMode={sampleMode} onSaved={saved} onSignIn={onSignIn} />)}
