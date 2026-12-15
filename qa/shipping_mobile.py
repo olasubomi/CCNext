@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
-origin = "http://127.0.0.1:3217"
+origin = "https://staging.chopchow.app"
 item = "a" * 24
 store = "b" * 24
 order = "c" * 24
@@ -70,11 +70,13 @@ quote = {
 def route(r):
     q = r.request
     url = urlparse(q.url)
-    if url.netloc != "127.0.0.1:3217":
+    if url.netloc not in ["staging.chopchow.app", "chopchowserver2.onrender.com"]:
         return r.abort()
     path = url.path
     if not path.startswith("/api/"):
-        return r.continue_()
+        return r.continue_() if url.netloc == "staging.chopchow.app" and q.method=="GET" else r.abort()
+    headers={"access-control-allow-origin":origin, "access-control-allow-headers":"authorization,content-type", "access-control-allow-methods":"GET,POST,PATCH,OPTIONS"}
+    if q.method=="OPTIONS": return r.fulfill(status=204,headers=headers)
     data = {}
     if path.endswith("/options"):
         data = [offer]
@@ -107,11 +109,11 @@ def route(r):
                 }
             ],
         )
-    return r.fulfill(json=data)
+    return r.fulfill(json=data,headers=headers)
 
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+    b = p.chromium.launch(channel="chrome", args=["--no-sandbox"])
     page = b.new_page(viewport={"width": 390, "height": 844})
     page.route("**/*", route)
     page.set_default_timeout(9000)
