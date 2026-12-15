@@ -656,7 +656,7 @@ cursor: pointer;
 }
 .searchStores {
   width: min(100%, 24rem);
-  margin: -3rem auto 0;
+  margin: 0;
 }
 .searchStores input {
   box-sizing: border-box;
@@ -672,7 +672,7 @@ cursor: pointer;
 .choose_store {
   background: #fff;
   width: 100%;
-  margin-top: -3rem;
+  margin-top: 0;
   padding: 1rem;
   border-radius: 8px;
   box-shadow: 0px 4px 5px 0px rgba(0, 0, 0, 0.05);
@@ -937,3 +937,7 @@ cursor: pointer;
 .shippingOverview dt {
   font-weight: 600;
 }
+
+.storePage.storePage { row-gap: 1.6rem; }
+.storePage .searchStores { width: min(100%, 44rem); }
+.storePage .searchStores input { font-size: 16px; }

@@ -128,7 +128,7 @@ export default function ManageStores() {
         <Sidenav2 showBottom={false} />
       </div>
       <div className={empty}></div>
-      <div className={center}>
+      <div className={center + " " + styles.storePage}>
         <div>
           <h2>Manage Stores</h2>
           <nav className={styles.storeActions} aria-label="Store operations">
