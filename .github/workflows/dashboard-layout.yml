@@ -1,0 +1,27 @@
+name: Responsive dashboard checks
+on:
+  push:
+    branches: [qa/home-dashboard-layout]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:3217/api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --force
+      - run: npm run build
+      - run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1 && qa/node_modules/.bin/playwright install --with-deps chromium
+      - run: |
+          node_modules/.bin/next start -p 3217 &
+          curl --retry 15 --retry-connrefused --retry-delay 2 -sSf http://127.0.0.1:3217/ >/dev/null
+          node qa/dashboard-layout.mjs
