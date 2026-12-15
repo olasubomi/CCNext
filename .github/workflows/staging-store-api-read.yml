@@ -50,7 +50,7 @@ jobs:
               return res.json();
             }
             const input=await read();
-            const expected=0;
+            const expected=2;
             if(input.revision!==expected || input.leads?.length!==(expected===0 ? 0 : 11)) throw Error('Baseline changed');
             const saved=await send(url,{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)});
             if(!saved.ok) throw Error('Save failed');
