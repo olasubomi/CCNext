@@ -27,7 +27,7 @@ import { GoogleAnalytics } from '@next/third-parties/google'
 const responsive = {
   desktop: {
     breakpoint: {
-      max: 3000,
+      max: Number.MAX_SAFE_INTEGER,
       min: 1024,
     },
     items: 1,
@@ -102,7 +102,7 @@ export default function HomePage() {
 
 
   return (
-    <div>
+    <div className="chop-home">
       <div className="home_page_container">
         <Carousel
           showDots
@@ -110,7 +110,7 @@ export default function HomePage() {
           infinite={true}
           autoPlay
           autoPlaySpeed={7000}
-          className="home_page_container"
+          className="home-slides"
           customRightArrow={
             <div
               className="arrow-right arrow"
@@ -136,7 +136,7 @@ export default function HomePage() {
           >
             <div className="overlay">
               <h1>Discover, Decide and Share your favourite meals with people you love</h1>
-              <button>Get Started</button>
+              <button onClick={() => router.push(active === 2 ? "/marketplace" : "/dashboard")}>Get Started</button>
             </div>
           </div>
           <div
@@ -316,10 +316,10 @@ export default function HomePage() {
               >
                 {
                   active === 1 ?
-                    "Get discovered by food lovers from all over the world who trust ChowChop as the right place to go when looking for the best recipes and freshest groceries."
+                    "Showcase your products and recipes to shoppers on Chop Chow."
                     : active === 2
-                      ? "Drive with purpose: Join our team as a ChowChop driver and play a vital role in connecting culinary delights with doorsteps. Enjoy flexibility, earn rewards, and be the driving force behind a seamless delivery experience for our valued customers!"
-                      : "We offer a wide range of delivery options that make it easy to get your favorite products delivered to you. If you want to schedule an order for a specific time, or if you just want to get it immediately, we've got you covered."
+                      ? "Build grocery lists, compare available products and shop from your preferred stores."
+                      : "Set up your vehicle and availability to prepare for local deliveries."
                 }
               </p>
               <button>Get Started</button>
