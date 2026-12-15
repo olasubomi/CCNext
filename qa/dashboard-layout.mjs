@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const browser=await chromium.launch();
 const url='http://127.0.0.1:3217';
 try {
-  for(const width of [390,1440,3200]) {
+  for(const width of [390,900,1440,3200]) {
     const page=await browser.newPage({viewport:{width,height:900}});
     page.setDefaultTimeout(10000);
     const user={_id:'a'.repeat(24),username:'Demo',first_name:'Demo',user_type:['customer','supplier','driver','admin']};
