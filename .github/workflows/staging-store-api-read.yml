@@ -1,0 +1,63 @@
+name: CCD-509 Private staging import verification
+
+on:
+  push:
+    branches: [qa/ccd509-directory-roundtrip]
+    paths: ['.github/workflows/staging-store-api-read.yml']
+
+permissions: {}
+
+jobs:
+  scope:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd509-directory-roundtrip'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check the private staging directory
+        env:
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const origin = 'https://chopchowserver2.onrender.com';
+          async function send(path, init = {}) {
+            return fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(45_000) });
+          }
+          async function check(role) {
+            const email = process.env[role.toUpperCase() + '_EMAIL'];
+            const password = process.env[role.toUpperCase() + '_PASSWORD'];
+            if (!email || !password) return 'Missing secrets';
+            const signIn = await send('/api/user/signin', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password }),
+            });
+            if (signIn.status === 401) return 'Invalid credentials';
+            if (!signIn.ok) return 'Sign-in HTTP ' + signIn.status;
+            const { data } = await signIn.json();
+            if (data?.isVerified === false) return 'Unverified account';
+            if (data?.isVerified !== true || typeof data.token !== 'string' ||
+              typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
+            const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
+            const store = '67379db2f44b473816807273';
+            const path='/api/stores/manage/'+store;
+            const manager=await send(path,{headers});
+            const access=(await manager.json()).data?.access;
+            if(!manager.ok || !access?.canManageStaff || !access?.shippingOverview?.leadStorage) throw Error('No owner directory');
+            const url=path+'/supplier-leads';
+            async function read() {
+              const res=await send(url,{headers});
+              if(!res.ok || !res.headers.get('cache-control')?.includes('no-store')) throw Error('Directory unavailable');
+              return res.json();
+            }
+            const input=await read();
+            const expected=0;
+            if(input.revision!==expected || input.leads?.length!==(expected===0 ? 0 : 11)) throw Error('Baseline changed');
+            const saved=await send(url,{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)});
+            if(!saved.ok) throw Error('Save failed');
+            const after=await read();
+            if(after.revision!==expected+1 || JSON.stringify(after.leads)!==JSON.stringify(input.leads)) throw Error('Reopen mismatch');
+            console.log('::notice::Reopened '+after.leads.length+' private leads, revision '+after.revision);
+            return true;
+          }
+          if(await check('supplier')!==true) throw Error('Sign-in unavailable');
+          JS
