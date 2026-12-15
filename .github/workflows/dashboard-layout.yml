@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 14
     env:
       NEXT_PUBLIC_API_URL: http://127.0.0.1:3217/api
@@ -20,7 +20,7 @@ jobs:
           cache: npm
       - run: npm ci --force
       - run: npm run build
-      - run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1 && qa/node_modules/.bin/playwright install --with-deps chromium
+      - run: npm install --prefix qa --no-save --package-lock=false playwright@1.56.1
       - run: |
           node_modules/.bin/next start -p 3217 &
           curl --retry 15 --retry-connrefused --retry-delay 2 -sSf http://127.0.0.1:3217/ >/dev/null

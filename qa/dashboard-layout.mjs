@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-const browser=await chromium.launch();
+const browser=await chromium.launch({channel:'chrome'});
 const url='http://127.0.0.1:3217';
 try {
   for(const width of [390,900,1440,3200]) {
