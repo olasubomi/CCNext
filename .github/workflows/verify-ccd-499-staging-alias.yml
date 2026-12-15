@@ -1,8 +1,8 @@
-name: Verify CCD-509 staging build identity
+name: Verify CCD-464 staging build identity
 
 on:
   push:
-    branches: [qa/ccd-509-verify-fb252ed]
+    branches: [qa/ccd-464-permission-check]
     paths: ['.github/workflows/verify-ccd-499-staging-alias.yml']
 
 permissions:
@@ -11,9 +11,9 @@ permissions:
 
 jobs:
   verify:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd-509-verify-fb252ed'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd-464-permission-check'
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
       - name: Compare the public staging and exact deployment builds
         env:
@@ -23,7 +23,7 @@ jobs:
           import assert from 'node:assert/strict';
           import { setTimeout as wait } from 'node:timers/promises';
 
-          const expectedCommit = 'fb252edd00d5e0d25189ed8afb9f5bdea2e5137b';
+          const expectedCommit = 'd797e421a924024887f85c5ab3bd9fa2c3cd3156';
           const api = 'https://api.github.com/repos/olasubomi/CCNext/';
           const staging = new URL('https://staging.chopchow.app/login');
 
@@ -73,7 +73,7 @@ jobs:
 
           async function verify() {
             let deployment;
-            for (let attempt = 0; attempt < 8 && !deployment; attempt++) {
+            for (let attempt = 0; attempt < 48 && !deployment; attempt++) {
               if (attempt) await wait(5_000);
               deployment = await readyDeployment();
             }
@@ -99,16 +99,16 @@ jobs:
             process.exitCode = 1;
           }
           NODE
-      - name: Verify anonymous requests cannot read supplier leads
+      - name: Verify anonymous requests cannot read supplier permissions
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const response = await fetch('https://chopchowserver2.onrender.com/api/stores/manage/' + 'a'.repeat(24) + '/supplier-leads', {
+          const response = await fetch('https://chopchowserver2.onrender.com/api/stores/moderation/' + 'a'.repeat(24) + '/permissions', {
             redirect: 'error', signal: AbortSignal.timeout(20000)
           });
           assert.equal(response.status, 401);
           assert.match(response.headers.get('cache-control') || '', /no-store/);
           const data = await response.json();
-          assert.equal(Object.hasOwn(data, 'leads'), false);
-          console.log('::notice title=Private directory::Anonymous request rejected, HTTP 401 with no-store and no leads.');
+          assert.equal(Object.hasOwn(data, 'accounts'), false);
+          console.log('::notice title=Supplier permissions::Anonymous request rejected, HTTP 401 with no-store and no accounts.');
           NODE
