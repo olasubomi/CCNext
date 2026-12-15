@@ -1,0 +1,64 @@
+name: Dashboard API smoke
+
+on:
+  push:
+    branches: [qa/read-role-dashboard]
+    paths: ['.github/workflows/staging-store-api-read.yml']
+
+permissions: {}
+
+jobs:
+  scope:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/read-role-dashboard'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Verify dashboard responses without account changes
+        env:
+          CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const origin = 'https://chopchowserver2.onrender.com';
+          async function send(path, init = {}) {
+            return fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(45_000) });
+          }
+          async function check(role) {
+            const email = process.env[role.toUpperCase() + '_EMAIL'];
+            const password = process.env[role.toUpperCase() + '_PASSWORD'];
+            if (!email || !password) return 'Missing secrets';
+            const signIn = await send('/api/user/signin', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password }),
+            });
+            if (signIn.status === 401) return 'Invalid credentials';
+            if (!signIn.ok) return 'Sign-in HTTP ' + signIn.status;
+            const { data } = await signIn.json();
+            if (data?.isVerified === false) return 'Unverified account';
+            if (data?.isVerified !== true || typeof data.token !== 'string' ||
+              typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
+            const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
+            async function read(path) {
+              const result=await send('/api/'+path,{headers});
+              if(!result.ok) throw Error(role+' dashboard HTTP '+result.status);
+              return result.json();
+            }
+            if(role==='customer'){
+              const lists=(await read('groceries/list')).data?.data;
+              if(!Array.isArray(lists) || !lists.every(l=>Array.isArray(l.groceryItems))) throw Error('List format');
+            }
+            if(role==='supplier'){
+              if(!Array.isArray((await read('stores/user/'+data.user._id)).data)) throw Error('Profile format');
+              if(!Array.isArray((await read('stores/inventory-v2/managed-stores')).stores)) throw Error('Inventory format');
+              if(typeof (await read('order/supplier-orders')).assigned!=='boolean') throw Error('Assignment format');
+            }
+            if(role==='admin' && !Number.isSafeInteger((await read('stores/moderation/list/1')).data?.count)) throw Error('Review count format');
+            console.log('::notice::'+role+' dashboard data available');
+            return true;
+          }
+          for (const role of ['customer','supplier','admin']) if(await check(role)!==true) throw Error(role+' sign-in unavailable');
+          JS
