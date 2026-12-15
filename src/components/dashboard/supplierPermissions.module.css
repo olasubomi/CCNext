@@ -1,0 +1,38 @@
+.panel {
+  box-sizing: border-box;
+  width: min(480px, 94vw);
+  max-height: 92dvh;
+  margin: auto;
+  padding: clamp(16px, 4vw, 28px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 18px;
+  color: #252525;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.panel::backdrop { background: rgba(14, 33, 23, .52); }
+.panel header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 18px; }
+.panel h2 { margin: 4px 0; font-size: 23px; }
+.panel small, .panel p { display: block; font-size: 14px; color: #515d56; margin: 0; }
+.panel header small, .panel [role="status"] { color: #186438; font-weight: 600; }
+.panel form, .panel label { display: grid; gap: 8px; min-width: 0; }
+.panel form { gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.panel select, .panel textarea, .panel button {
+  box-sizing: border-box; color: inherit; font: inherit; background: white;
+  min-height: 44px; min-width: 0; width: 100%; border: 1px solid #817c73; border-radius: 8px; padding: 8px;
+}
+.panel button, .panel .choice, .trigger { cursor: pointer; }
+.panel header button { width: 44px; flex-shrink: 0; font-size: 22px; padding: 0; }
+.panel .choice { grid-template-columns: auto 1fr; align-items: center; padding: 12px; border: 1px solid #cbd7cf; border-radius: 10px; }
+.choice:has(:checked) { background: #eef8f0; border-color: #5ca37b; }
+.choice input { width: 20px; height: 20px; accent-color: #186438; }
+.panel .primary { background: #186438; border: none; color: white; font-weight: 600; }
+.panel button:disabled { opacity: .55; cursor: default; }
+.panel [role="alert"] { color: #922d19; }
+.trigger { display: block; color: #186438; background: transparent; font-size: 14px; text-decoration: underline; border: 0; padding: 8px 0; }
+.row.row { height: auto; min-height: 7rem; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.row.row td { overflow-wrap: anywhere; min-width: 0; }
+.row.row td:first-child { flex-direction: column; align-items: flex-start; justify-content: center; }
+.row .trigger { max-width: 100%; text-align: left; overflow-wrap: anywhere; }

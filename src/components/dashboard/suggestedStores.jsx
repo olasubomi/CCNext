@@ -1,3 +1,5 @@
+import SupplierPermissions from "./SupplierPermissions";
+import permissionStyles from "./supplierPermissions.module.css";
 import styles from "./suggesteddescription.module.css";
 import axios from "../../util/Api";
 import { FillterIcon } from "../../components/icons";
@@ -24,6 +26,7 @@ const SuggestedStores = ({
   handleFilterStores,
 }) => {
   const [supplier, setSupplier] = useState(null);
+  const [permissionStore, setPermissionStore] = useState(null);
   const [items, setItems] = useState([]);
   const [savingStatus, setSavingStatus] = useState(false);
   const latestSelection = useRef();
@@ -74,6 +77,7 @@ const SuggestedStores = ({
           content="initial-scale=1.0, width=device-width"
         />
       </Head>
+      {permissionStore && <SupplierPermissions store={permissionStore} onClose={() => setPermissionStore(null)} />}
       <div className={styles.container}>
         <table
           style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr" }}
@@ -150,12 +154,15 @@ const SuggestedStores = ({
           </thead>
           <tbody>
             {allstores.map((element) => (
-              <tr key={element?._id} className={styles.tr1}>
+              <tr key={element?._id} className={styles.tr1 + " " + permissionStyles.row}>
                 <td
                   className={styles.td1}
                   onClick={() => fetchOneStore(element._id)}
                 >
                   {element?.store_name}
+                  <button type="button" className={permissionStyles.trigger} onClick={event => {
+                    event.stopPropagation(); setPermissionStore(element);
+                  }}>Supplier permissions</button>
                 </td>
                 <td className={styles.td1}>
                   <span style={{ textTransform: "capitalize" }}>
