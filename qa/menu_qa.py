@@ -16,10 +16,13 @@ def route(r):
   return r.fulfill(headers=hdr,json=dict(revision=1,leads=[dict(supplier="Kitchen",product="Pot",platform="",email="",url="")]))
  if u.path.endswith("/inventory-v2/managed-stores"):
   return r.fulfill(headers=hdr,json=dict(stores=[dict(id=store,name="Demo")] if assigned else []))
- if u.path.endswith("/items/1"):
-  assert "name=Rice" in u.query
-  return r.fulfill(headers=hdr,json=dict(data=dict(items=[
-   dict(_id=status,item_name="Rice",item_type="Product",item_status=[dict(status=status)]) for status in ["Public","Private"]])))
+ if u.path.endswith("/inventory-v2/catalog"):
+  assert assigned
+  if not u.query:
+   return r.fulfill(headers=hdr,json=dict(items=[dict(id="salt",name="salt",type="Product")],next="second"))
+  assert u.query=="after=second"
+  return r.fulfill(headers=hdr,json=dict(items=[dict(id="Public",name="Rice",type="Product"),
+   dict(id="pepper",name="Red Bell Pepper",type="Product"),dict(id="Private",name="Excluded",type="Recipe")],next=None))
  if "/stores/"+store+"/inventory-v2" in u.path:
   assert assigned
   if r.request.method=="GET":return r.fulfill(headers=hdr,json=dict(offers=list(saved.values())))
@@ -95,15 +98,31 @@ with sync_playwright() as p:
   click("Supplier directory")
   assert page.get_by_label("Supplier",exact=True).input_value()=="Draft"
   assigned=True
+  click("Purchasing inventory")
+  click("Add offer")
+  page.get_by_label("Search the public catalog").click()
+  page.get_by_role("option",name="salt · Product").wait_for()
+  page.get_by_label("Search the public catalog").press("Escape")
+  click("Cancel")
   click("Meals/Products")
   search.fill("Rice")
   click("Add from public catalog")
   catalog=page.get_by_label("Search the public catalog")
   catalog.wait_for()
   assert catalog.input_value()=="Rice"
-  click("Search")
-  page.get_by_label("Catalog item").select_option("Public")
-  assert not page.locator("option[value=Private]").count()
+  assert page.get_by_text("Meals/Products",exact=True).evaluate("e=>getComputedStyle(e).color")=="rgb(0, 0, 0)"
+  page.get_by_role("option",name="Rice · Product").wait_for()
+  catalog.fill("")
+  assert page.get_by_role("listbox").get_by_role("option").count()==3
+  catalog.fill("SALT")
+  page.get_by_role("option",name="salt · Product").click()
+  page.get_by_text("salt · Product",exact=True).wait_for()
+  catalog.fill("red  bell peppers")
+  page.get_by_role("option",name="Red Bell Pepper · Product").wait_for()
+  catalog.press("Enter")
+  page.get_by_text("Red Bell Pepper · Product",exact=True).wait_for()
+  catalog.fill("Rice")
+  page.get_by_role("option",name="Rice · Product").click()
   page.get_by_label("Unit price").fill("6.00")
   page.get_by_label("Units in stock").fill("2")
   click("Save offer")
