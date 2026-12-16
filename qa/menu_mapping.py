@@ -50,7 +50,7 @@ def route(r):
 with sync_playwright() as p:
  b=p.chromium.launch(channel="chrome", args=["--no-sandbox"])
  page=b.new_page()
- page.route("**/*",route)
+ page.context.route("**/*",route)
  page.add_init_script('localStorage.setItem("x-auth-token","demo");localStorage.setItem("user",JSON.stringify({_id:"fixture"}))')
  page.on('pageerror',lambda e:print(str(e)[:140]))
  page.set_default_timeout(15000)
@@ -114,6 +114,19 @@ with sync_playwright() as p:
   page.get_by_role("option",name="Rice · Product").wait_for()
   catalog.fill("")
   assert page.get_by_role("listbox").get_by_role("option").count()==3
+  page.get_by_label("Unit price").fill("1.23")
+  catalog.fill("Missing & fresh")
+  page.get_by_text("No public items match this name.",exact=True).wait_for()
+  for kind,field in [("product","productName"),("meal","itemMealName"),("utensil","utensilName")]:
+   with page.expect_popup() as opened:
+    page.get_by_role("link",name="Suggest "+kind,exact=True).click()
+   form=opened.value
+   form.on("pageerror",lambda err:print(str(err)[:120]))
+   form.wait_for_function("id=>document.getElementById(id)?.value==='Missing & fresh'",arg=field,timeout=30000)
+   form.close()
+  click("Refresh catalog")
+  page.get_by_text("No public items match this name.",exact=True).wait_for()
+  assert page.get_by_label("Unit price").input_value()=="1.23"
   catalog.fill("SALT")
   page.get_by_role("option",name="salt · Product").click()
   page.get_by_text("salt · Product",exact=True).wait_for()

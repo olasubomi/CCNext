@@ -110,6 +110,7 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
   const term = normalizeName(query);
   const singular = term.length > 3 && term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term;
   const matches = options.filter(option => option.name.includes(singular));
+  const missing = !loading && !error && !matches.length;
   const exact = option => option.name === term || option.name === singular;
   return <div className={styles.catalog}>
     <label htmlFor="catalog-search">Search the public catalog</label>
@@ -126,6 +127,7 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
         instanceId: "catalog-search",
         value: options.find(option => option.value === value) || null,
         filterOption: null,
+        menuIsOpen: missing ? false : undefined,
         isClearable: true,
         isLoading: loading,
         openMenuOnFocus: true,
@@ -136,6 +138,17 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
         theme: theme => ({ ...theme, colors: { ...theme.colors, primary: "#186438", primary25: "#ecf7ef" } }),
       }}
     />
+    {missing && <div className={styles.suggestMissing}>
+      <p role="status">{term ? "No public items match this name." : "No public items available."}</p>
+      <div className={styles.actions}>
+        {allowedCatalogTypes.map(type => <a key={type} target="_blank" rel="noopener noreferrer"
+          href={"/suggest" + type.toLowerCase() + "#suggest=" + encodeURIComponent(query.trim().slice(0, 100))}>
+          Suggest {type.toLowerCase()}
+        </a>)}
+      </div>
+      <p>Suggestions open in a new tab. Once the item is public, refresh the catalog to add it here.</p>
+      <button type="button" className={styles.secondary} onClick={() => setRetry(n => n + 1)}>Refresh catalog</button>
+    </div>}
     {error && <p role="alert" className={styles.error}>{error} <button type="button"
       onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
   </div>;

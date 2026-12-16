@@ -150,3 +150,6 @@
 .catalog :global(.catalog__input-container) input { min-height: 0; }
 .catalog :global(.custom) { text-align: left; }
 .catalog :global(.catalog__placeholder) { font-size: 15px; color: #515151; }
+.suggestMissing { padding: 12px; background: #f5faf6; border-radius: 6px; margin-top: 8px; }
+.suggestMissing .actions { gap: 4px 16px; }
+.suggestMissing a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
