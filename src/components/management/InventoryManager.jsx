@@ -1,3 +1,4 @@
+import CatalogOption from "./CatalogOption";
 import { DropDownSelect } from "../select/select";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -68,11 +69,14 @@ function catalogOptions(items) {
   return items.map((item, index) => ({
     value: item.id,
     name: normalizeName(item.name),
+    image: item.image,
+    type: item.type,
+    title: item.name + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
     label: labels[index] + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
   })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
+function CatalogPicker({ offers, path, value, onSelect, initialQuery = "", saving }) {
   const [query, setQuery] = useState(initialQuery);
   const [options, setOptions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -107,6 +111,7 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
     return () => controller.abort();
   }, [path, retry]);
 
+  const listed = new Set(offers.map(offer => offer.item));
   const term = normalizeName(query);
   const singular = term.length > 3 && term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term;
   const matches = options.filter(option => option.name.includes(singular));
@@ -121,6 +126,8 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
       onChange={text => { setQuery(text); onSelect(""); }}
       onSelect={option => { setQuery(""); onSelect(option?.value || ""); }}
       options={term ? matches.sort((a, b) => Number(exact(b)) - Number(exact(a))) : options}
+      formatOptionLabel={(option, { context }) => context === "value" ? option.label :
+        <CatalogOption option={option} offer={listed.has(option.value)} />}
       noOptionsMessage={() => options.length ? "No matching public items." : "No public items available."}
       selectProps={{
         inputId: "catalog-search",
@@ -154,7 +161,7 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
   </div>;
 }
 
-function OfferForm({ path, offer, saving, onSave, onCancel, catalogQuery }) {
+function OfferForm({ offers, path, offer, saving, onSave, onCancel, catalogQuery }) {
   const [item, setItem] = useState("");
   const [draft, setDraft] = useState(() => offer ? {
     price: Number.isSafeInteger(offer.price_cents) ? (offer.price_cents / 100).toFixed(2) : "",
@@ -203,7 +210,7 @@ function OfferForm({ path, offer, saving, onSave, onCancel, catalogQuery }) {
   return (
     <form className={styles.form} onSubmit={submit}>
       <fieldset disabled={saving}>
-        {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker path={path} saving={saving} initialQuery={catalogQuery} value={item} onSelect={setItem} />}
+        {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker offers={offers} path={path} saving={saving} initialQuery={catalogQuery} value={item} onSelect={setItem} />}
         <div className={styles.fields}>
           <label>
             Unit price (USD)
@@ -312,6 +319,7 @@ function InventoryOffers({ store, saving, setSaving, catalogQuery }) {
       {status && <p role="status">{status}</p>}
       {!readOnly && editing !== undefined && (
         <OfferForm
+          offers={offers.rows}
           path={path}
           key={editing ? editing.id + "/" + editing.revision : "new"}
           catalogQuery={catalogQuery}
