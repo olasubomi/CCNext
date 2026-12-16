@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import api from "../../util/Api";
 import styles from "./supplierDirectory.module.css";
 
@@ -26,42 +26,23 @@ function payload(values) {
   return plan;
 }
 
-export default function ShippingPlanner({ storeId }) {
-  const [open, setOpen] = useState(false);
-  const [reload, setReload] = useState(0);
-  const [context, setContext] = useState(null);
-  const [values, setValues] = useState(sample);
+export default function ShippingPlanner({ path, context, setContext, offer, reload }) {
+  const [values, setValues] = useState(() => {
+    if (context.draft?.inventory === offer.id) return fields(context.draft);
+    if (offer.id === "sample") return sample;
+    return { ...sample, inventory: offer.id, lead: "", sku: "", pack: "", unit: "",
+      cost: "", freight: "", processing: "", handling: "", destinations: "", preparation: "", transit: "" };
+  });
   const [estimate, setEstimate] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
-  const path = "/stores/manage/" + encodeURIComponent(storeId) + "/shipping-plan";
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setError("");
-    setConflict(false);
-    setEstimate(null);
-    setContext(null);
-    api.get(path, { signal: controller.signal }).then(({ data }) => {
-      if (controller.signal.aborted) return;
-      if (!data?.offers?.length || !data.leads?.length) throw Error();
-      const draft = data.draft;
-      setValues(draft ? fields(draft) : sample);
-      setContext(data);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError("Unable to load the planner. Check store setup and owner access.");
-    });
-    return () => controller.abort();
-  }, [path, open, reload]);
-
-  const offer = context?.offers.find(row => row.id === values.inventory);
   const direct = values.source === "SUPPLIER_DIRECT";
   const valid = offer && (!direct || context.leads.some(row => row.id === values.lead));
   function change(key, value) {
     const next = { ...values, [key]: value };
-    if (key === "source") next.lead = value === "WAREHOUSE" ? "" : "sample";
-    if (["inventory", "lead", "source"].includes(key)) {
+    if (key === "source") next.lead = value === "SUPPLIER_DIRECT" && offer.id === "sample" ? "sample" : "";
+    if (["lead", "source"].includes(key)) {
       Object.assign(next, { sku:"", pack:"", unit:"", cost:"", freight:"", processing:"", handling:"" });
     }
     setValues(next);
@@ -91,19 +72,13 @@ export default function ShippingPlanner({ storeId }) {
         err.response?.status === 400 ? "Check costs, pack details and state–ZIP pairs." : "Could not confirm the result. Try again.");
     } finally { setBusy(false); }
   }
-  return <details className={styles.directory} data-hj-suppress="" onToggle={e => { if (e.currentTarget.open) setOpen(true); }}>
-    <summary>Product mapping &amp; shipping calculator</summary>
+  return <section className={styles.directory} data-hj-suppress="">
+    <h3>Product mapping &amp; shipping calculator</h3>
+    <strong>{offer.name} · {offer.id === "sample" ? "Simulation" : money(offer.price - offer.discount)}</strong>
     <p>Private estimate in USD. Sample values and unverified leads cannot activate checkout or change stock.</p>
-    {open && !context && !error && <p role="status">Loading offers…</p>}
     {context && <form className={styles.planner} onSubmit={e => { e.preventDefault(); calculate(false); }}>
       <fieldset disabled={busy || conflict}>
         <legend>1. Match an offer</legend>
-        <label>Store inventory
-          <select value={values.inventory} onChange={e => change("inventory", e.target.value)}>
-            {!offer && <option value={values.inventory}>Previous inventory unavailable</option>}
-            {context.offers.map(row => <option key={row.id} value={row.id}>{row.name} · {row.id === "sample" ? "USD" : money(row.price - row.discount) + " · " + row.id.slice(-6)}</option>)}
-          </select>
-        </label>
         {values.inventory === "sample" && input("samplePrice", "Sample price per pack ($)", "number", 0.01)}
         <label>Fulfillment source
           <select value={values.source} onChange={e => change("source", e.target.value)}>
@@ -151,6 +126,6 @@ export default function ShippingPlanner({ storeId }) {
         {estimate.revision && <p>Saved private draft version {estimate.revision}</p>}
       </div>}
     </form>}
-    {error && <p role="alert">{error} {(!context || conflict) && <button onClick={() => setReload(n => n + 1)}>Reload</button>}</p>}
-  </details>;
+    {error && <p role="alert">{error} {(!context || conflict) && <button onClick={() => reload()}>Reload</button>}</p>}
+  </section>;
 }

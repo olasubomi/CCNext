@@ -18,12 +18,11 @@ import {
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "../../src/util/Api";
 import { storeRequestMessage } from "../../src/util/storeManagement";
-import { GoTriangleUp } from "react-icons/go";
+import StoreMenu from "../../src/components/management/StoreMenu";
 import { useMediaQuery } from "../../src/hooks/usemediaquery";
 import { IoIosCloseCircle } from "react-icons/io";
 import { BsFillCreditCard2BackFill } from "react-icons/bs";
 import { FaPhoneAlt } from "react-icons/fa";
-import Image from "next/image";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { TimePicker } from "@mui/x-date-pickers/TimePicker";
@@ -134,10 +133,6 @@ function storeHours(hours) {
 const Management = ({ storeId, routeReady }) => {
   const router = useRouter();
   const [active, setActive] = useState(1);
-  const [showCategory, setShowCategory] = useState(false);
-  const ref = useRef();
-  const [value, setValue] = useState("");
-  const [filteredItems, setFilteredItems] = useState([]);
   const [storeData, setStoreData] = useState(null);
   const [access, setAccess] = useState(null);
   const [storeLoading, setStoreLoading] = useState(true);
@@ -146,11 +141,6 @@ const Management = ({ storeId, routeReady }) => {
   const [saving, setSaving] = useState(false);
   const request = useRef(null);
   const saveLock = useRef(false);
-  const [show, setShow] = useState(false);
-  const [items, setItems] = useState([]);
-  const [store, setStore] = useState([]);
-  const [oneStore, setOneStore] = useState("");
-  const [userInventory, setUserInventory] = useState([]);
   const matches = useMediaQuery("(min-width: 700px)");
   const [times, setTimes] = useState(() => storeHours());
   function handleTime(time, day, when) {
@@ -158,46 +148,9 @@ const Management = ({ storeId, routeReady }) => {
     setTimes({ ...times, [day]: { ...times[day], [when]: time } });
   }
 
-  const filteredItem = () => {
-    if (storeId)
-      return userInventory?.filter((elem) => elem.item_type === "Meal");
-  };
-
-  const filteredProduct = () => {
-    return userInventory?.filter((elem) => elem.item_type === "Product");
-  };
-
-  const filteredUtensils = () => {
-    return userInventory?.filter((elem) => elem.item_type === "Utensils");
-  };
-  const [filteredMeals, setFilteredMeals] = useState(filteredItem());
-  const [filteredProducts, setFilteredProducts] = useState(filteredProduct());
-
-  useEffect(() => {
-    setFilteredMeals(filteredItem());
-    setFilteredProducts(filteredProduct());
-  }, []);
-
   function handleDayAvailabiltyChange(value, day, when) {
     setTimes({ ...times, [day]: { ...times[day], [when]: value } });
   }
-  const handleSearch = () => {
-    const filteredMeals = value
-      ? filteredItem().filter((meal) =>
-        meal.label.toLowerCase().includes(value.toLowerCase())
-      )
-      : filteredItem();
-
-    const filteredProducts = value
-      ? filteredProduct().filter((product) =>
-        product.label.toLowerCase().includes(value.toLowerCase())
-      )
-      : filteredProduct();
-
-    setFilteredMeals(filteredMeals);
-    setFilteredProducts(filteredProducts);
-  };
-
   const [formState, setFormState] = useState({ supplier_address: {} });
 
   function changeAddress(field, value) {
@@ -219,64 +172,6 @@ const Management = ({ storeId, routeReady }) => {
     });
   };
 
-  const fetchOneUserInventory = async (name) => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}")?._id;
-      const response = await axios.get(`/inventory/user-inventory/${user}`);
-      console.log(response.data?.data, "Full API Response");
-
-      const resp = response.data.data.inventoryItems.map((element, index) => {
-        console.log(`Mapping element at index ${index}:`, element);
-        return {
-          label: element.item?.item_name,
-          value: element._id,
-          image: element?.item?.itemImage0,
-          price: element?.meal_price?.find(
-            (priceObj) => priceObj?.store_id?.toString() === storeId?.toString()
-          )?.price || 0,
-          stores: element?.storeId?.map((store) => store._id) || ["No store"],
-          item_type: element?.item_type,
-          currency: element?.meal_price?.find(
-            (priceObj) => priceObj?.store_id?.toString() === storeId?.toString()
-          )?.currency,
-          item_id: element?.item?._id,
-        };
-      });
-      console.log(resp, 'rep')
-      setUserInventory(resp);
-      setFilteredMeals(
-        resp.filter(
-          (item) => item.item_type === "Meal" && item?.stores.includes(storeId)
-        )
-      );
-      setFilteredProducts(
-        resp.filter(
-          (item) => item.item_type === "Product" && item?.stores.includes(storeId)
-        )
-      );
-
-
-    } catch (error) {
-      console.log(error);
-    }
-    return name;
-  };
-
-
-  const getStore = async (name) => {
-    try {
-      const response = await axios.get(`/stores/store/${name}`);
-      const resp = response.data.data.supplier.map((element) => {
-        return {
-          label: element.store_name,
-          value: element._id,
-        };
-      });
-      setStore(resp);
-    } catch (error) {
-      console.log(error);
-    }
-  };
   useEffect(() => {
     const path = router.asPath.split("#");
     if (Array.isArray(path) && path.length === 2) {
@@ -286,18 +181,6 @@ const Management = ({ storeId, routeReady }) => {
       }
     }
   }, []);
-  useEffect(() => {
-    document.addEventListener(
-      "click",
-      (e) => {
-        if (ref.current && !ref.current.contains(e.target)) {
-          setShow(false);
-        }
-      },
-      true
-    );
-  }, []);
-
   function uploadImage(picture) {
     if (picture === "profile") {
       const input = document.createElement("input");
@@ -412,38 +295,6 @@ const Management = ({ storeId, routeReady }) => {
     return () => request.current?.abort();
   }, [routeReady, storeId, handleGetStore]);
 
-  const [categories, setCategories] = useState([
-    {
-      label: "All categories",
-      value: true,
-    },
-    {
-      label: "Meals",
-      value: true,
-    },
-    {
-      label: "Products",
-      value: true,
-    },
-    {
-      label: "Kitchen Utensils",
-      value: true,
-    },
-  ]);
-
-  const deleteItem = async (id) => {
-    try {
-      const res = await axios.delete(`/items/delete/${id}`);
-      if (res.status === 202) {
-        getItem();
-        toast.success("Deleted successful");
-      } else {
-        toast.error("This Item does not exist!");
-      }
-    } catch (e) {
-      console.log(e, "errr");
-    }
-  };
   async function updateStore(form, fallback) {
     if (!access?.canEditProfile || saveLock.current) return;
     saveLock.current = true;
@@ -497,24 +348,6 @@ const Management = ({ storeId, routeReady }) => {
     updateStore(form, "Unable to update store hours.");
   }
 
-  const deleteInventory = async (id, item_id) => {
-    try {
-      const res = await axios.delete(
-        `/inventory/delete-inventory/${id}?item_id=${item_id}`
-      );
-      if (res.status === 202) {
-        fetchOneUserInventory();
-        toast.success("Deleted successful");
-      } else {
-        toast.error("This Item does not exist!");
-      }
-    } catch (e) {
-      console.log(e, "errr");
-    }
-  };
-  useEffect(() => {
-    if (access?.canEditProfile) fetchOneUserInventory();
-  }, [access?.canEditProfile, storeId]);
   return (
     <div className={container + " " + col2}>
       <Head>
@@ -773,379 +606,7 @@ const Management = ({ storeId, routeReady }) => {
                 </>
               )}
               {active === 2 && (
-                <div className={styles.storeInfo}>
-                  <div className={styles.flexend2}>
-                    <div ref={ref} className={styles.searchflex}>
-                      <div className={styles.search}>
-                        <input
-                          placeholder="Search"
-                          autoComplete="off"
-                          onFocus={() => setShow(true)}
-                          value={value}
-                          onChange={(e) => {
-
-                            setValue(e.target.value);
-                            fetchOneUserInventory(e.target.value);
-                          }}
-                          type="text"
-                          name="search"
-                        />
-                        {show && (
-                          <div className={styles.searchDropdown}>
-                            <>
-                              {categories.find((ele) => ele.label === "Meals")
-                                ?.value && (
-                                  <>
-                                    <h4 className={styles.storeTitle}>
-                                      Meals ({filteredItem().length})
-                                    </h4>
-                                    <div className={styles.bord} />
-                                    <div className={styles.list}>
-                                      {filteredItem().length === 0 ? (
-                                        Boolean(value) ? (
-                                          <div className={styles.result}>
-                                            <p>No Result Found</p>
-                                          </div>
-                                        ) : null
-                                      ) : (
-                                        filteredItem()
-                                          ?.slice(0, 4)
-                                          .map((elem) => (
-                                            <p
-                                              key={elem.value}
-                                              onClick={() => {
-                                                setOneStore({
-                                                  visible: false,
-                                                  id: "",
-                                                });
-                                                setValue(elem.label);
-                                              }}
-                                              style={{ cursor: "pointer" }}
-                                            >
-                                              {elem.label}
-                                            </p>
-                                          ))
-                                      )}
-                                    </div>
-                                  </>
-                                )}
-                            </>
-                            <>
-                              {categories.find(
-                                (ele) => ele.label === "Products"
-                              )?.value && (
-                                  <>
-                                    <h4 className={styles.storeTitle}>
-                                      Products ({filteredProduct().length})
-                                    </h4>
-                                    <div className={styles.bord} />
-                                    <div className={styles.list}>
-                                      {filteredProduct().length === 0 ? (
-                                        Boolean(value) ? (
-                                          <div className={styles.result}>
-                                            <p>No Result Found</p>
-                                          </div>
-                                        ) : null
-                                      ) : (
-                                        filteredProduct()
-                                          ?.slice(0, 4)
-                                          .map(
-                                            (elem) =>
-                                              value &&
-                                              elem.label
-                                                .toLowerCase()
-                                                .includes(
-                                                  value.toLowerCase()
-                                                ) && (
-                                                <p
-                                                  key={elem.value}
-                                                  onClick={() => {
-                                                    setOneStore({
-                                                      visible: false,
-                                                      id: "",
-                                                    });
-                                                    setValue(elem.label);
-                                                  }}
-                                                  style={{ cursor: "pointer" }}
-                                                >
-                                                  {elem.label}
-                                                </p>
-                                              )
-                                          )
-                                      )}
-                                    </div>
-                                  </>
-                                )}
-                            </>
-
-                            <>
-                              {categories.find(
-                                (ele) => ele.label === "Kitchen Utensils"
-                              )?.value && (
-                                  <>
-                                    <h4 className={styles.storeTitle}>
-                                      Kitchen Utensils (
-                                      {filteredUtensils().length})
-                                    </h4>
-                                    <div className={styles.bord} />
-                                    <div className={styles.list}>
-                                      {filteredUtensils().length === 0 ? (
-                                        Boolean(value) ? (
-                                          <div className={styles.result}>
-                                            <p>No Result Found</p>
-                                          </div>
-                                        ) : null
-                                      ) : (
-                                        filteredUtensils()
-                                          ?.slice(0, 4)
-                                          .map((elem) => (
-                                            <p
-                                              key={elem.value}
-                                              onClick={() => {
-                                                setOneStore({
-                                                  visible: false,
-                                                  id: "",
-                                                });
-                                                setValue(elem.label);
-                                              }}
-                                              style={{ cursor: "pointer" }}
-                                            >
-                                              {elem.label}
-                                            </p>
-                                          ))
-                                      )}
-                                    </div>
-                                  </>
-                                )}
-                            </>
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        className={styles.searchbtn}
-                        style={{ cursor: "pointer" }}
-                        onClick={() => {
-                          handleSearch();
-                        }}
-                      >
-                        Search
-                      </button>
-                    </div>
-                    <div className={styles.flexend}>
-                      <p className={styles.filter}>Filter</p>
-                      <div
-                        className={styles.searchbox}
-                        onClick={() => setShowCategory(!showCategory)}
-                      >
-                        {categories[0].value &&
-                          categories.some((ele) => !ele.value)
-                          ? "All categories"
-                          : categories.find((ele) => ele.value).label}
-                        <GoTriangleUp
-                          className={
-                            !showCategory ? styles.rotate : styles.nonrotate
-                          }
-                          size={15}
-                        />
-                      </div>
-                      {showCategory && (
-                        <div className={styles.categories}>
-                          {categories.map((option) => (
-                            <p
-                              onClick={() => {
-                                let arr = [];
-                                if (option.label === "All categories") {
-                                  arr = categories.map((ele) => {
-                                    return {
-                                      ...ele,
-                                      value: true,
-                                    };
-                                  });
-                                } else {
-                                  arr = categories.map((ele) => {
-                                    if (ele.label === option.label) {
-                                      return {
-                                        ...ele,
-                                        value: true,
-                                      };
-                                    } else {
-                                      return {
-                                        ...ele,
-                                        value: false,
-                                      };
-                                    }
-                                  });
-                                }
-
-                                setCategories(arr);
-                              }}
-                              key={option?.label}
-                            >
-                              {option?.label}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                      <div
-                        className={styles.suggestbtn}
-                        onClick={() => router.push("/suggestmeal")}
-                      >
-                        <p>+ New Suggestion</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {categories.find((ele) => ele.label === "Meals")?.value && (
-                    <div>
-                      <div className={styles.span}>
-                        <p>Meal</p>
-                        <p className={styles.red}>Remove selection(s)</p>
-                      </div>
-                      <table className={styles.table}>
-                        <thead className={styles.thead}>
-                          <th>Name</th>
-                          <th>Price</th>
-                          <th style={{ textAlign: "center" }}>Action</th>
-                        </thead>
-                        <tbody style={{ width: "100%" }}>
-                          {filteredMeals?.map((ele) => (
-                            <tr className={styles.tr}>
-                              <td
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                }}
-                              >
-                                <input type="checkbox" />
-                                <Image
-                                  src={ele.image}
-                                  width={40}
-                                  height={40}
-                                  objectFit="contain"
-                                  objectPosition="center"
-                                  style={{ marginLeft: "1rem" }}
-                                />
-                                <p className={styles.label}>{ele?.label}</p>
-                              </td>
-                              <td
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                }}
-                              >
-                                <p className={styles.label2}>
-                                  {ele.currency}
-                                  {ele?.price}
-                                </p>
-                              </td>
-                              <td
-                                style={{ textAlign: "center" }}
-                                onClick={() => {
-                                  console.log(ele, "item_idd");
-                                  deleteInventory(ele.value, ele?.item_id);
-                                }}
-                                className={styles.close2}
-                              >
-                                <IoIosCloseCircle color="#949494" size={20} />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  {categories.find((ele) => ele.label === "Products")
-                    ?.value && (
-                      <div className={styles.top}>
-                        <div className={styles.span}>
-                          <p>Product</p>
-                          <p className={styles.red}>Remove selection(s)</p>
-                        </div>
-                        <table className={styles.table}>
-                          <thead className={styles.thead}>
-                            <th>Name</th>
-                            <th>Price</th>
-                            <th style={{ textAlign: "center" }}>Action</th>
-                          </thead>
-                          <tbody style={{ width: "100%" }}>
-                            {filteredProducts?.map((ele) => (
-                              <>
-                                <tr className={styles.tr}>
-                                  <td
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                    }}
-                                  >
-                                    <input type="checkbox" />
-                                    <Image
-                                      src={ele.image}
-                                      width={40}
-                                      height={40}
-                                      objectFit="contain"
-                                      objectPosition="center"
-                                      style={{ marginLeft: "1rem" }}
-                                    />
-                                    <p className={styles.label}>{ele?.label}</p>
-                                  </td>
-                                  <td
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                    }}
-                                  >
-                                    <p className={styles.label2}>
-                                      {ele.currency}
-                                      {ele?.price}
-                                    </p>
-                                  </td>
-                                  <td
-                                    style={{ textAlign: "center" }}
-                                    onClick={() =>
-                                      deleteInventory(ele.value, ele.item_id)
-                                    }
-                                    className={styles.close2}
-                                  >
-                                    <IoIosCloseCircle color="#949494" size={20} />
-                                  </td>
-                                </tr>
-                              </>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                  {/* <div className={styles.top}>
-                  <div className={styles.flex}>
-                    <p>Utensil</p>
-                    <p className={styles.red}>Remove selection(s)</p>
-                  </div>
-                  <table className={styles.table}>
-                    <thead className={styles.thead}>
-                      <th>Name</th>
-                      <th>Price</th>
-                      <th style={{ textAlign: "center" }}>Action</th>
-                    </thead>
-                    <tbody style={{ width: "100%" }}>
-                      {filteredUtensils()?.map((ele) => (
-                        <tr className={styles.tr}>
-                          <td style={{ display: "flex" }}>
-                            <input type="checkbox" />
-                            <p className={styles.label}>{ele?.label}</p>
-                          </td>
-                          <td>
-                            <p>{ele?.price}</p>
-                          </td>
-                          <td style={{ textAlign: "center" }}>
-                            <IoIosCloseCircle color="#949494" size={20} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div> */}
-                </div>
+                <StoreMenu storeId={storeId} overview={access.shippingOverview} />
               )}
               {active === 3 && (
                 <div className={styles.store23}>

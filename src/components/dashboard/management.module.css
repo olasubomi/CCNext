@@ -941,3 +941,38 @@ cursor: pointer;
 .storePage.storePage { row-gap: 1.6rem; }
 .storePage .searchStores { width: min(100%, 44rem); }
 .storePage .searchStores input { font-size: 16px; }
+
+.menuRow {
+  border-bottom: 1px solid #dedede;
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.menuRow > * { padding: 12px 8px; vertical-align: middle; }
+.menuRow > :first-child { width: 44%; }
+.menuRow img { vertical-align: middle; margin-right: 8px; }
+.mapAction, .menuRemove, .menuSuggestion {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  color: #186438;
+  font-size: 14px;
+  padding: 8px 4px;
+  vertical-align: middle;
+}
+.mapAction { font-weight: 600; text-decoration: underline; }
+.menuSuggestion { display: block; text-align: left; width: 100%; overflow-wrap: anywhere; }
+.menuSuggestion:hover, .menuSuggestion:focus { background: #ecf7ef; }
+.storeInfo .search { flex: 1; min-width: 0; }
+.storeInfo .searchbox { color: #333; border: 1px solid #ccc; padding: 4px; }
+.storeInfo .suggestbtn { align-items: center; white-space: nowrap; }
+.storeInfo .table { table-layout: fixed; }
+@media (max-width: 1000px) {
+  .storeInfo .flexend2 { flex-direction: column; gap: 12px; }
+  .storeInfo .flexend { gap: 8px; flex-wrap: wrap; }
+  .menuRow > * { padding: 8px 4px; }
+  .menuRow > :first-child { width: 38%; }
+}
+.storeInfo .suggestbtn { margin-right: 0; }
+.storeInfo .span p { font-size: 16px; font-weight: 600; margin: 16px 0 8px; }
+.storeInfo .searchbtn { cursor: pointer; }
