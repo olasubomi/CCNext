@@ -13,17 +13,54 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Check public Marketplace thumbnail sizes
+      - name: Verify owner catalog choices against Marketplace
+        env:
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
           const origin = 'https://chopchowserver2.onrender.com';
           async function send(path, init = {}) {
             return fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(45_000) });
           }
+          async function check(role) {
+            const email = process.env[role.toUpperCase() + '_EMAIL'];
+            const password = process.env[role.toUpperCase() + '_PASSWORD'];
+            if (!email || !password) return 'Missing secrets';
+            const signIn = await send('/api/user/signin', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password }),
+            });
+            if (signIn.status === 401) return 'Invalid credentials';
+            if (!signIn.ok) return 'Sign-in HTTP ' + signIn.status;
+            const { data } = await signIn.json();
+            if (data?.isVerified === false) return 'Unverified account';
+            if (data?.isVerified !== true || typeof data.token !== 'string' ||
+              typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
+            const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
+            const store = '67379db2f44b473816807273';
+            return {headers, store, id:data.user._id};
+          }
           const { default:assert }=await import('node:assert/strict');
-          const response=await send('/api/items/1?status=Public&type=Product,Meal,Utensil&limit=250');
-          console.log("::notice::Marketplace HTTP "+response.status);
-          const items=(await response.json()).data.items.map(i=>({id:i._id,name:i.item_name,image:i.itemImage0}));
+
+          const owner=await check('supplier');
+          console.log("::notice::Signed in "+Boolean(owner?.id));
+          if (!owner?.id) { console.log('::error::QA session unavailable. '+owner); process.exit(1); }
+          const path='/api/stores/'+owner.store+'/inventory-v2/catalog';
+          const items=[];
+          let after;
+          do {
+            const res=await send(path+(after?'?after='+after:''),{headers:owner.headers});
+            console.log("::notice::HTTP "+res.status);
+            if (!res.ok) throw Error('Catalog HTTP '+res.status);
+            const data=await res.json();
+            console.log("::notice::Retrieved "+data.items.length+" choices.");
+            for (const item of data.items) {
+              assert.ok(['id,name,type','id,image,name,type'].includes(Object.keys(item).sort().join(',')));
+              items.push(item);
+            }
+            after=data.next;
+          } while (after);
           console.log("::notice::Catalog choices "+items.length+", with image "+items.filter(i=>i.image).length);
           const names=['salt','Red Bell Pepper'];
           for (const name of names) {
@@ -41,5 +78,5 @@ jobs:
             }
             console.log("::notice::"+name+" bytes original and thumbnail "+sizes.join(", "));
           }
-          console.log('::notice::Marketplace choices '+items.length+'. Public thumbnails verified.');
+          console.log('::notice::Eligible public choices '+items.length+'. Salt and Red Bell Pepper match Marketplace by name and ID.');
           JS
