@@ -22,3 +22,9 @@
 .directory li button, .preview button:last-child { background: white; color: #186438; border: 1px solid; }
 .directory [role=alert] { color: #922626; }
 .preview { background: #ecf7ef; padding: 14px; border-radius: 6px; }
+.directory .planner { grid-template-columns: minmax(0, 1fr); }
+.planner fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px; align-items: end; margin: 8px 0; }
+.planner legend { margin-bottom: 10px; }
+.planner label { min-width: 0; }
+.planner select { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; padding: 8px; border-radius: 6px; background: white; color: inherit; border: 1px solid #817c73; font: inherit; }
+.planner :focus-visible { outline: 3px solid #b94b00; outline-offset: 2px; }

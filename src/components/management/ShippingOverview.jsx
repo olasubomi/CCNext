@@ -2,6 +2,7 @@ import dynamic from "next/dynamic";
 import styles from "../dashboard/purchasingInventory.module.css";
 import management from "../dashboard/management.module.css";
 
+const ShippingPlanner = dynamic(() => import("./ShippingPlanner"), { ssr: false });
 const SupplierDirectory = dynamic(() => import("./SupplierDirectory"), { ssr: false });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const sources = new Map([
@@ -35,6 +36,7 @@ export default function ShippingOverview({ storeId, overview }) {
           {" "}Confirm the fulfillment source, offers, ZIP codes, fee and tax rate with your administrator.</p>
       )}
     </section>
+    {overview.leadStorage === true && <ShippingPlanner key={storeId} storeId={storeId} />}
     <SupplierDirectory key={storeId + ":" + overview.leadStorage} storeId={storeId} storage={overview.leadStorage === true} />
     </>
   );
