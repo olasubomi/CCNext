@@ -2,7 +2,7 @@ name: Verify CCD-510 staging build identity
 
 on:
   push:
-    branches: [qa/ccd510-verify]
+    branches: [qa/ccd510-menu-verify]
     paths: ['.github/workflows/verify-ccd-499-staging-alias.yml']
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-verify'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-menu-verify'
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     steps:
@@ -23,7 +23,7 @@ jobs:
           import assert from 'node:assert/strict';
           import { setTimeout as wait } from 'node:timers/promises';
 
-          const expectedCommit = 'c7b64adcb77142b1423e0cfcdc864b3a0f1c78fb';
+          const expectedCommit = 'd25829dbfebdb6a2d213ed95a2ad2412315feeb2';
           const api = 'https://api.github.com/repos/olasubomi/CCNext/';
           const staging = new URL('https://staging.chopchow.app/login');
 
@@ -116,4 +116,4 @@ jobs:
         with:
           persist-credentials: false
       - run: pip install playwright==1.56.0
-      - run: python qa/planner_browsers.py
+      - run: python qa/menu_qa.py
