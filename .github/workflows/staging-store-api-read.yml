@@ -1,24 +1,22 @@
-name: CCD-510 Staging estimate checks
+name: CCD-510 Staging inventory checks
 
 on:
   push:
-    branches: [qa/ccd510-estimate]
+    branches: [qa/ccd510-inventory-read]
     paths: ['.github/workflows/staging-store-api-read.yml']
 
 permissions: {}
 
 jobs:
   scope:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-estimate'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-inventory-read'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Check private estimates without saving
+      - name: Check staging inventory access without saving
         env:
           SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
           SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
-          ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
-          ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
           const origin = 'https://chopchowserver2.onrender.com';
@@ -47,31 +45,20 @@ jobs:
           const {headers, store}=await check('supplier');
           const path='/api/stores/manage/'+store+'/shipping-plan';
           assert.equal((await send(path)).status,401);
-          const admin=await check('admin');
-          assert.equal((await send(path,{headers:admin.headers})).status,403);
-          const get=async()=>{
-            const response=await send(path,{headers});
-            assert.equal(response.status,200);
-            assert.match(response.headers.get('cache-control'),/no-store/);
-            return response.json();
-          };
-          const data=await get();
-          assert.equal(data.editable,false);
-          assert.ok(data.leads.length>1);
-          const plan={inventory:'sample', source:'SUPPLIER_DIRECT',lead:data.leads[1].id,sku:'SIMULATION',pack:1,unit:'piece',
-            cost:400, quantity:1, freight:350,handling:0,processing:73,fee:0,threshold:null,tax:0,
-            destinations:['NC-27701'],preparation:2,transit:4};
-          async function preview(change,status=200) {
-            const res=await send(path,{headers:{...headers,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({plan:{...plan,...change}})});
-            assert.equal(res.status,status);
+          async function read(endpoint) {
+            const res=await send('/api/'+endpoint,{headers});
+            assert.equal(res.status,200);
             return res.json();
           }
-          assert.equal((await preview({})).contribution,676);
-          assert.equal((await preview({fee:350,tax:525})).shippingTax,18);
-          assert.equal((await preview({fee:350,threshold:1499})).margin,4510);
-          assert.equal((await preview({source:'WAREHOUSE',lead:''})).days,6);
-          await preview({inventory:'b'.repeat(24)},400);
-          await preview({lead:'unrelated'},400);
-          assert.equal((await get()).revision,data.revision);
-          console.log('::notice::Owner preview passed. Anonymous and staff denied. Invalid references rejected. No draft saved.');
+          const plan=await read('stores/manage/'+store+'/shipping-plan');
+          const {stores}=await read('stores/inventory-v2/managed-stores');
+          const profile=await read('stores/manage/'+store);
+          const record=profile.data.supplier;
+          assert.equal(record._id,store);
+          const assigned=stores.some(row=>row.id===store);
+          console.log('::notice::Pilot owner inventory assignment '+assigned+
+            ', eligible real offers '+plan.offers.filter(o=>o.id!=='sample').length+
+            ', saved leads '+plan.leads.filter(l=>l.id!=='sample').length+
+            ', public status '+(record.status==='PUBLIC')+', USD '+(record.currency?.name==='USD')+
+            ', status returned '+!!record.status+', currency returned '+!!record.currency);
           JS
