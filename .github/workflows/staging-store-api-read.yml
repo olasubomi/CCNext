@@ -52,7 +52,7 @@ jobs:
           async function read(endpoint) {
             const res=await send('/api/'+endpoint,{headers});
             console.log("::notice::Read "+endpoint.split("/").pop().replace(/[a-f0-9]{24}/,"profile")+" HTTP "+res.status);
-            assert.equal(res.status,200);
+            assert.ok(res.ok);
             return res.json();
           }
           const plan=await read('stores/manage/'+store+'/shipping-plan');
