@@ -1,3 +1,4 @@
+import { catalogSuggestion } from "../../util/catalogSuggestion";
 import React, { Component } from "react";
 import TextField from "@mui/material/TextField";
 // import Chip from "@mui/material/Chip";
@@ -165,6 +166,8 @@ class SuggestProductForm extends Component {
 
   ///////////////////////////////////////////////////////////////////////////////////////
   componentDidMount() {
+    const suggestedName = catalogSuggestion("suggestProductForm");
+    if (suggestedName) this.setState({ productName: suggestedName });
     console.log("State file_", this.state.image)
     console.log("nutritional-strings=-=-=-", this.state);
     console.log(this.state.ingredientGroupList, "ingredientGroupList");
@@ -274,7 +277,7 @@ class SuggestProductForm extends Component {
         );
       }
 
-      if (localStorage.getItem("suggestProductForm")) {
+      if (!suggestedName && localStorage.getItem("suggestProductForm")) {
         let {
           productName,
           imageData,

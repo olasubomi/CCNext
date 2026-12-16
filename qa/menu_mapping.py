@@ -4,8 +4,13 @@ from urllib.parse import urlparse
 store='a'*24
 assigned=False
 saved={}
+images=set()
 def route(r):
  u=urlparse(r.request.url)
+ if u.netloc=="res.cloudinary.com":
+  assert "w_80,h_80" in u.path
+  images.add(u.path)
+  return r.fulfill(content_type="image/svg+xml",body='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><circle cx="40" cy="40" r="32" fill="orange"/></svg>')
  if u.netloc=="staging.chopchow.app" and r.request.method=="GET":return r.continue_()
  if u.netloc!="chopchowserver2.onrender.com":return r.abort()
  hdr={"access-control-allow-origin":"https://staging.chopchow.app","access-control-allow-methods":"GET,POST,PATCH,OPTIONS","access-control-allow-headers":"authorization,content-type"}
@@ -19,7 +24,7 @@ def route(r):
  if u.path.endswith("/inventory-v2/catalog"):
   assert assigned
   if not u.query:
-   return r.fulfill(headers=hdr,json=dict(items=[dict(id="salt",name="salt",type="Product")],next="second"))
+   return r.fulfill(headers=hdr,json=dict(items=[dict(id="salt",name="salt",type="Product",image="https://res.cloudinary.com/demo/image/upload/salt.jpg")]+[dict(id=str(i),name="Zucchini "+str(i),type="Product",image="https://res.cloudinary.com/demo/image/upload/"+str(i)+".jpg") for i in range(50)],next="second"))
   assert u.query=="after=second"
   return r.fulfill(headers=hdr,json=dict(items=[dict(id="Public",name="Rice",type="Product"),
    dict(id="pepper",name="Red Bell Pepper",type="Product"),dict(id="Private",name="Excluded",type="Recipe")],next=None))
@@ -50,7 +55,7 @@ def route(r):
 with sync_playwright() as p:
  b=p.chromium.launch(channel="chrome", args=["--no-sandbox"])
  page=b.new_page()
- page.route("**/*",route)
+ page.context.route("**/*",route)
  page.add_init_script('localStorage.setItem("x-auth-token","demo");localStorage.setItem("user",JSON.stringify({_id:"fixture"}))')
  page.on('pageerror',lambda e:print(str(e)[:140]))
  page.set_default_timeout(15000)
@@ -99,9 +104,14 @@ with sync_playwright() as p:
   assert page.get_by_label("Supplier",exact=True).input_value()=="Draft"
   assigned=True
   click("Purchasing inventory")
+  images.clear()
   click("Add offer")
   page.get_by_label("Search the public catalog").click()
   page.get_by_role("option",name="salt · Product").wait_for()
+  page.get_by_role("listbox").locator("img").first.wait_for()
+  page.wait_for_function("()=>document.querySelector('[role=listbox] img')?.naturalWidth===80")
+  print("Initial thumbnails",len(images))
+  assert 0<len(images)<10
   page.get_by_label("Search the public catalog").press("Escape")
   click("Cancel")
   click("Meals/Products")
@@ -113,7 +123,20 @@ with sync_playwright() as p:
   assert page.get_by_text("Meals/Products",exact=True).evaluate("e=>getComputedStyle(e).color")=="rgb(0, 0, 0)"
   page.get_by_role("option",name="Rice · Product").wait_for()
   catalog.fill("")
-  assert page.get_by_role("listbox").get_by_role("option").count()==3
+  assert page.get_by_role("listbox").get_by_role("option").count()==53
+  page.get_by_label("Unit price").fill("1.23")
+  catalog.fill("Missing & fresh")
+  page.get_by_text("No public items match this name.",exact=True).wait_for()
+  for kind,field in [("product","productName"),("meal","itemMealName"),("utensil","utensilName")]:
+   with page.expect_popup() as opened:
+    page.get_by_role("link",name="Suggest "+kind,exact=True).click()
+   form=opened.value
+   form.on("pageerror",lambda err:print(str(err)[:120]))
+   form.wait_for_function("id=>document.getElementById(id)?.value==='Missing & fresh'",arg=field,timeout=30000)
+   form.close()
+  click("Refresh catalog")
+  page.get_by_text("No public items match this name.",exact=True).wait_for()
+  assert page.get_by_label("Unit price").input_value()=="1.23"
   catalog.fill("SALT")
   page.get_by_role("option",name="salt · Product").click()
   page.get_by_text("salt · Product",exact=True).wait_for()

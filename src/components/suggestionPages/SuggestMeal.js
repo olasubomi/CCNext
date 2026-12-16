@@ -1,3 +1,4 @@
+import { catalogSuggestion } from "../../util/catalogSuggestion";
 import React, { Component, useEffect } from "react";
 import TextField from "@mui/material/TextField";
 // import Chip from "@mui/material/Chip";
@@ -187,6 +188,8 @@ class SuggestMealForm extends Component {
 
   ///////////////////////////////////////////////////////////////////////////////////////
   componentDidMount() {
+    const suggestedName = catalogSuggestion("suggestMealForm_");
+    if (suggestedName) this.setState({ mealName: suggestedName, itemMealName: suggestedName });
     console.log("this.props.---**", this.props);
     console.log(JSON.parse(localStorage.getItem("user")));
     // get all Meal Names***
@@ -208,7 +211,6 @@ class SuggestMealForm extends Component {
 
     if (Object.keys(currentUser)?.length) {
       this.setState({
-        ...this.state,
         username: currentUser?.first_name?.concat(" ", currentUser?.last_name),
       });
     }
@@ -278,7 +280,7 @@ class SuggestMealForm extends Component {
       // }
 
       console.log("This is the state ", this.state);
-      if (localStorage.getItem("suggestMealForm_")) {
+      if (!suggestedName && localStorage.getItem("suggestMealForm_")) {
         let {
           mealName,
           itemMealName,

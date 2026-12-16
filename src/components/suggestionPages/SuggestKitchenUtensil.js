@@ -1,3 +1,4 @@
+import { catalogSuggestion } from "../../util/catalogSuggestion";
 import React, { Component } from "react";
 import TextField from "@mui/material/TextField";
 // import Chip from "@mui/material/Chip";
@@ -75,6 +76,8 @@ class SuggestKitchenUtensilForm extends Component {
 
   ///////////////////////////////////////////////////////////////////////////////////////
   componentDidMount() {
+    const suggestedName = catalogSuggestion("suggestUtensilForm");
+    if (suggestedName) this.setState({ utensilName: suggestedName });
     console.log(this.props);
     console.log(this.props.categories);
     // get all Meal Names***
@@ -148,7 +151,7 @@ class SuggestKitchenUtensilForm extends Component {
       }, 100);
     }
 
-    if (localStorage.getItem("suggestUtensilForm")) {
+    if (!suggestedName && localStorage.getItem("suggestUtensilForm")) {
       let {
         utensilName,
         intro,

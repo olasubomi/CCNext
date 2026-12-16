@@ -1,3 +1,4 @@
+import CatalogOption from "./CatalogOption";
 import { DropDownSelect } from "../select/select";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -68,11 +69,14 @@ function catalogOptions(items) {
   return items.map((item, index) => ({
     value: item.id,
     name: normalizeName(item.name),
+    image: item.image,
+    type: item.type,
+    title: item.name + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
     label: labels[index] + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
   })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
+function CatalogPicker({ offers, path, value, onSelect, initialQuery = "", saving }) {
   const [query, setQuery] = useState(initialQuery);
   const [options, setOptions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -107,9 +111,11 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
     return () => controller.abort();
   }, [path, retry]);
 
+  const listed = new Set(offers.map(offer => offer.item));
   const term = normalizeName(query);
   const singular = term.length > 3 && term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term;
   const matches = options.filter(option => option.name.includes(singular));
+  const missing = !loading && !error && !matches.length;
   const exact = option => option.name === term || option.name === singular;
   return <div className={styles.catalog}>
     <label htmlFor="catalog-search">Search the public catalog</label>
@@ -120,12 +126,15 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
       onChange={text => { setQuery(text); onSelect(""); }}
       onSelect={option => { setQuery(""); onSelect(option?.value || ""); }}
       options={term ? matches.sort((a, b) => Number(exact(b)) - Number(exact(a))) : options}
+      formatOptionLabel={(option, { context }) => context === "value" ? option.label :
+        <CatalogOption option={option} offer={listed.has(option.value)} />}
       noOptionsMessage={() => options.length ? "No matching public items." : "No public items available."}
       selectProps={{
         inputId: "catalog-search",
         instanceId: "catalog-search",
         value: options.find(option => option.value === value) || null,
         filterOption: null,
+        menuIsOpen: missing ? false : undefined,
         isClearable: true,
         isLoading: loading,
         openMenuOnFocus: true,
@@ -136,12 +145,23 @@ function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
         theme: theme => ({ ...theme, colors: { ...theme.colors, primary: "#186438", primary25: "#ecf7ef" } }),
       }}
     />
+    {missing && <div className={styles.suggestMissing}>
+      <p role="status">{term ? "No public items match this name." : "No public items available."}</p>
+      <div className={styles.actions}>
+        {allowedCatalogTypes.map(type => <a key={type} target="_blank" rel="noopener noreferrer"
+          href={"/suggest" + type.toLowerCase() + "#suggest=" + encodeURIComponent(query.trim().slice(0, 100))}>
+          Suggest {type.toLowerCase()}
+        </a>)}
+      </div>
+      <p>Suggestions open in a new tab. Once the item is public, refresh the catalog to add it here.</p>
+      <button type="button" className={styles.secondary} onClick={() => setRetry(n => n + 1)}>Refresh catalog</button>
+    </div>}
     {error && <p role="alert" className={styles.error}>{error} <button type="button"
       onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
   </div>;
 }
 
-function OfferForm({ path, offer, saving, onSave, onCancel, catalogQuery }) {
+function OfferForm({ offers, path, offer, saving, onSave, onCancel, catalogQuery }) {
   const [item, setItem] = useState("");
   const [draft, setDraft] = useState(() => offer ? {
     price: Number.isSafeInteger(offer.price_cents) ? (offer.price_cents / 100).toFixed(2) : "",
@@ -190,7 +210,7 @@ function OfferForm({ path, offer, saving, onSave, onCancel, catalogQuery }) {
   return (
     <form className={styles.form} onSubmit={submit}>
       <fieldset disabled={saving}>
-        {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker path={path} saving={saving} initialQuery={catalogQuery} value={item} onSelect={setItem} />}
+        {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker offers={offers} path={path} saving={saving} initialQuery={catalogQuery} value={item} onSelect={setItem} />}
         <div className={styles.fields}>
           <label>
             Unit price (USD)
@@ -299,6 +319,7 @@ function InventoryOffers({ store, saving, setSaving, catalogQuery }) {
       {status && <p role="status">{status}</p>}
       {!readOnly && editing !== undefined && (
         <OfferForm
+          offers={offers.rows}
           path={path}
           key={editing ? editing.id + "/" + editing.revision : "new"}
           catalogQuery={catalogQuery}
