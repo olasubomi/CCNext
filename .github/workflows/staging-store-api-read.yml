@@ -1,19 +1,19 @@
-name: CCD-464 Staging pilot permissions
+name: CCD-510 Staging estimate checks
 
 on:
   push:
-    branches: [qa/ccd464-pilot-scope]
+    branches: [qa/ccd510-estimate]
     paths: ['.github/workflows/staging-store-api-read.yml']
 
 permissions: {}
 
 jobs:
   scope:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd464-pilot-scope'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-estimate'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Verify reversible staging supplier grants
+      - name: Check private estimates without saving
         env:
           SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
           SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
@@ -41,60 +41,37 @@ jobs:
               typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
             const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
             const store = '67379db2f44b473816807273';
-            const permissions = await send('/api/stores/moderation/' + store + '/permissions', { headers });
-            const profile = await send('/api/stores/manage/' + store, { headers });
-            const purchasing = await send('/api/stores/inventory-v2/managed-stores', { headers });
-            const member = profile.ok && (await profile.json()).data?.access;
-            const inventory = purchasing.ok && (await purchasing.json()).stores.some(s=>s.id===store);
-            const result = permissions.ok && await permissions.json();
-            return { id:data.user._id, headers, result, summary: { permissions:permissions.status, profile:profile.status,
-              owner:!!member?.canManageStaff, directory:!!member?.shippingOverview?.leadStorage, inventory,
-              configured:!!result?.configured, eligible:result?.accounts?.filter(a=>a.eligible).length } };
+            return {headers, store};
           }
-          const supplier = await check('supplier');
-          const admin = await check('admin');
-          for (const [role,info] of Object.entries({supplier,admin})) console.log('::notice::'+role+' '+JSON.stringify(info.summary ?? "unavailable"));
-          if(admin.result?.configured) console.log('::notice::QA supplier eligible '+admin.result.accounts.some(a=>a.eligible && a.id===supplier.id));
-          const store = '67379db2f44b473816807273';
-          const path = '/api/stores/moderation/' + store + '/permissions';
-          function ensure(ok, label) { if (!ok) throw new Error(label); }
-          ensure(admin.result?.revision===0 && supplier.summary?.permissions===403 &&
-             supplier.summary.owner && supplier.summary.directory, 'Preconditions failed');
-          const account = admin.result.accounts.find(a=>a.id===supplier.id);
-          ensure(account?.eligible && account.owner && !account.inventory && !account.fulfillment, 'Unexpected account baseline');
-          const headers = supplier.headers;
-          async function verify(inventory, fulfillment) {
-            const inv = await send('/api/stores/inventory-v2/managed-stores',{headers});
-            ensure(inv.ok && (await inv.json()).stores.some(s=>s.id===store)===inventory,'Inventory mismatch');
-            const order = await send('/api/order/supplier-orders',{headers});
-            ensure(order.ok && (await order.json()).assigned===fulfillment,'Order mismatch');
-            const leads = await send('/api/stores/manage/'+store+'/supplier-leads',{headers});
-            ensure(leads.ok && Array.isArray((await leads.json()).leads),'Owner directory unavailable');
-            console.log('::notice::Verified inventory='+inventory+' fulfillment='+fulfillment+' and private owner directory.');
+          const { default:assert }=await import('node:assert/strict');
+          const {headers, store}=await check('supplier');
+          const path='/api/stores/manage/'+store+'/shipping-plan';
+          assert.equal((await send(path)).status,401);
+          const admin=await check('admin');
+          assert.equal((await send(path,{headers:admin.headers})).status,403);
+          const get=async()=>{
+            const response=await send(path,{headers});
+            assert.equal(response.status,200);
+            assert.match(response.headers.get('cache-control'),/no-store/);
+            return response.json();
+          };
+          const data=await get();
+          assert.equal(data.editable,false);
+          assert.ok(data.leads.length>1);
+          const plan={inventory:'sample', source:'SUPPLIER_DIRECT',lead:data.leads[1].id,sku:'SIMULATION',pack:1,unit:'piece',
+            cost:400, quantity:1, freight:350,handling:0,processing:73,fee:0,threshold:null,tax:0,
+            destinations:['NC-27701'],preparation:2,transit:4};
+          async function preview(change,status=200) {
+            const res=await send(path,{headers:{...headers,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({plan:{...plan,...change}})});
+            assert.equal(res.status,status);
+            return res.json();
           }
-          async function set(revision, inventory, fulfillment) {
-            const response=await send(path,{method:'PATCH', headers:{...admin.headers,'Content-Type':'application/json'},
-              body:JSON.stringify({revision,user:supplier.id,inventory,fulfillment,reason:'CCD-464 staging access check '+revision})});
-            ensure(response.ok && (await response.json()).revision===revision+1, 'Permission update failed');
-          }
-          await verify(false,false);
-          try {
-            await set(0,true,false);
-            await verify(true,false);
-            await set(1,false,true);
-            await verify(false,true);
-          } finally {
-            for(let i=0;i<3;i++) {
-              try {
-                const state=await (await send(path,{headers:admin.headers})).json();
-                const row=state.accounts.find(a=>a.id===supplier.id);
-                if(!row.inventory && !row.fulfillment) break;
-                ensure((state.revision===1 && row.inventory && !row.fulfillment) ||
-                  (state.revision===2 && !row.inventory && row.fulfillment),'Unexpected concurrent update');
-                await set(state.revision,false,false);
-                break;
-              } catch { if(i===2) throw new Error('Verify restoration'); }
-            }
-            await verify(false,false);
-          }
+          assert.equal((await preview({})).contribution,676);
+          assert.equal((await preview({fee:350,tax:525})).shippingTax,18);
+          assert.equal((await preview({fee:350,threshold:1499})).margin,4510);
+          assert.equal((await preview({source:'WAREHOUSE',lead:''})).days,6);
+          await preview({inventory:'b'.repeat(24)},400);
+          await preview({lead:'unrelated'},400);
+          assert.equal((await get()).revision,data.revision);
+          console.log('::notice::Owner preview passed. Anonymous and staff denied. Invalid references rejected. No draft saved.');
           JS
