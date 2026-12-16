@@ -1,22 +1,24 @@
-name: CCD-510 Staging inventory checks
+name: CCD-510 Staging owner inventory access
 
 on:
   push:
-    branches: [qa/ccd510-inventory-read]
+    branches: [qa/ccd510-owner-inventory]
     paths: ['.github/workflows/staging-store-api-read.yml']
 
 permissions: {}
 
 jobs:
   scope:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-inventory-read'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-owner-inventory'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Check staging inventory access without saving
+      - name: Apply approved inventory-only access once and verify
         env:
           SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
           SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
           const origin = 'https://chopchowserver2.onrender.com';
@@ -39,31 +41,52 @@ jobs:
               typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
             const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
             const store = '67379db2f44b473816807273';
-            return {headers, store};
+            return {headers, store, id:data.user._id};
           }
           const { default:assert }=await import('node:assert/strict');
-          console.log("::notice::Starting read-only session");
-          const session=await check('supplier');
-          if(typeof session==='string') throw Error('Unable to verify QA session');
-          const {headers, store}=session;
-          console.log("::notice::Owner signed in");
-          const path='/api/stores/manage/'+store+'/shipping-plan';
-          assert.equal((await send(path)).status,401);
-          async function read(endpoint) {
-            const res=await send('/api/'+endpoint,{headers});
-            console.log("::notice::Read "+endpoint.split("/").pop().replace(/[a-f0-9]{24}/,"profile")+" HTTP "+res.status);
-            assert.ok(res.ok);
-            return res.json();
+
+          const owner=await check('supplier'), admin=await check('admin');
+          if (!owner?.id || !admin?.id || owner.id===admin.id) throw Error('Verified sessions required');
+          const store=owner.store;
+          const path='/api/stores/moderation/'+store+'/permissions';
+          async function read(session,url) {
+            const response=await send(url,{headers:session.headers});
+            if (!response.ok) {
+              console.log('::error::Read failed HTTP '+response.status);
+              throw Error('Read unavailable');
+            }
+            return response.json();
           }
-          const plan=await read('stores/manage/'+store+'/shipping-plan');
-          const {stores}=await read('stores/inventory-v2/managed-stores');
-          const profile=await read('stores/manage/'+store);
+          const profile=await read(owner,'/api/stores/manage/'+store);
           const record=profile.data.supplier;
-          assert.equal(record._id,store);
-          const assigned=stores.some(row=>row.id===store);
-          console.log('::notice::Pilot owner inventory assignment '+assigned+
-            ', eligible real offers '+plan.offers.filter(o=>o.id!=='sample').length+
-            ', saved leads '+plan.leads.filter(l=>l.id!=='sample').length+
-            ', public status '+(record.status==='PUBLIC')+', USD '+(record.currency?.name==='USD')+
-            ', status returned '+!!record.status+', currency returned '+!!record.currency);
+          if (record._id!==store || record.store_name.trim()!=='Chop Chow Market US' ||
+              profile.data.access.canManageStaff!==true || profile.data.access.shippingOverview?.store!==store)
+            throw Error('Unexpected pilot');
+          const before=await read(admin,path);
+          const target=before.accounts?.find(a=>a.id===owner.id);
+          if (!before.configured || !Number.isSafeInteger(before.revision) || target?.owner!==true ||
+              !target.eligible || target.fulfillment!==false || typeof target.inventory!=='boolean') {
+            console.log('::error::Eligibility guard stopped before write. Configured '+!!before.configured+
+              ', matching owner '+!!target?.owner+', eligible '+!!target?.eligible+', fulfillment off '+(target?.fulfillment===false));
+            throw Error('Scope mismatch');
+          }
+          const assigned=async()=> (await read(owner,'/api/stores/inventory-v2/managed-stores')).stores.some(row=>row.id===store);
+          if ((await assigned())!==target.inventory) throw Error('Inconsistent access');
+          console.log('::notice::Verified eligible pilot owner. Inventory '+target.inventory+', fulfillment off.');
+          if (!target.inventory) {
+            if (process.env.GITHUB_RUN_ATTEMPT!=='1') throw Error('Read-only retry');
+            const response=await send(path,{method:'PATCH',headers:{...admin.headers,'Content-Type':'application/json'},
+              body:JSON.stringify({user:owner.id,revision:before.revision,inventory:true,fulfillment:false,
+                reason:'CCD-510 Owner approved staging inventory access to add and edit offers. Fulfillment stays disabled.'})});
+            console.log('::notice::Audited inventory change HTTP '+response.status);
+            if (!response.ok) throw Error('Permission update failed');
+          }
+          const after=await read(admin,path);
+          const expected=before.accounts.map(a=>a.id===owner.id?{...a,inventory:true}:a);
+          if (after.revision!==before.revision+Number(!target.inventory) ||
+              JSON.stringify(after.accounts)!==JSON.stringify(expected)) throw Error('Permission readback mismatch');
+          if (!await assigned()) throw Error('Owner inventory access missing');
+          const {offers}=await read(owner,'/api/stores/'+store+'/inventory-v2');
+          assert.ok(Array.isArray(offers));
+          console.log('::notice::Verified owner inventory enabled, fulfillment off, other accounts unchanged. Offers '+offers.length+'.');
           JS
