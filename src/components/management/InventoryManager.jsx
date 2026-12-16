@@ -1,3 +1,4 @@
+import { DropDownSelect } from "../select/select";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import api from "../../util/Api";
@@ -56,102 +57,91 @@ function useInventoryList(path, field, failureMessage) {
   };
 }
 
-function CatalogPicker({ value, onSelect, initialQuery = "" }) {
-  const [query, setQuery] = useState(initialQuery.slice(0, 100));
-  const [results, setResults] = useState([]);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-  const searchRequest = useRef(null);
-  useEffect(() => () => searchRequest.current?.abort(), []);
-
-  function changeQuery(event) {
-    searchRequest.current?.abort();
-    setQuery(event.target.value);
-    setResults([]);
-    setStatus("");
-    setError("");
-    onSelect("");
-  }
-
-  async function search() {
-    const name = query.trim();
-    if (!name) return;
-    searchRequest.current?.abort();
-    const controller = new AbortController();
-    searchRequest.current = controller;
-    onSelect("");
-    setResults([]);
-    setError("");
-    setStatus("Searching public catalog…");
-    try {
-      const { data } = await api.get("/items/1", {
-        params: {
-          name: name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-          status: "Public",
-          type: allowedCatalogTypes.join(","),
-          limit: 25,
-        },
-        signal: controller.signal,
-        timeout: 10000,
-      });
-      const items = data?.data?.items;
-      if (!Array.isArray(items)) throw new Error("Unexpected catalog response");
-      if (controller.signal.aborted) return;
-      const eligible = items.filter(item => item._id && item.item_name &&
-        allowedCatalogTypes.includes(item.item_type) &&
-        item.item_status?.at(-1)?.status?.toLowerCase() === "public");
-      setResults(eligible);
-      setStatus(eligible.length ? "Select the catalog item you want to sell." : "No public catalog items matched. Try a different search.");
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setStatus("");
-      setError(requestError(error, "Catalog search failed. Try again."));
-    }
-  }
-
-  return (
-    <div className={styles.catalog}>
-      <label htmlFor="catalog-search">Search the public catalog</label>
-      <div className={styles.search}>
-        <input
-          id="catalog-search"
-          type="search"
-          maxLength={100}
-          value={query}
-          onChange={changeQuery}
-          onKeyDown={event => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              search();
-            }
-          }}
-        />
-        <button type="button" className={styles.secondary} disabled={!query.trim()} onClick={search}>Search</button>
-      </div>
-      <p role="status">{status}</p>
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      {results.length > 0 && (
-        <label>
-          Catalog item
-          <select required value={value} onChange={event => onSelect(event.target.value)}>
-            <option value="">Choose a catalog item</option>
-            {results.map(item => {
-              const duplicate = results.some(other => other._id !== item._id &&
-                other.item_name === item.item_name && other.item_type === item.item_type);
-              return (
-                <option key={item._id} value={item._id}>
-                  {item.item_name} · {item.item_type}{duplicate ? " · " + item._id.slice(-6) : ""}
-                </option>
-              );
-            })}
-          </select>
-        </label>
-      )}
-    </div>
-  );
+function normalizeName(name) {
+  return name.toLowerCase().trim().replace(/\s+/g, " ");
 }
 
-function OfferForm({ offer, saving, onSave, onCancel, catalogQuery }) {
+function catalogOptions(items) {
+  const labels = items.map(item => item.name + " · " + item.type);
+  const counts = new Map();
+  for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+  return items.map((item, index) => ({
+    value: item.id,
+    name: normalizeName(item.name),
+    label: labels[index] + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
+  })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function CatalogPicker({ path, value, onSelect, initialQuery = "", saving }) {
+  const [query, setQuery] = useState(initialQuery);
+  const [options, setOptions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      setLoading(true);
+      setError("");
+      const items = [];
+      let after;
+      do {
+        const { data } = await api.get(path + "/catalog", { params: { after }, signal, timeout: 15000 });
+        if (signal.aborted) return;
+        if (!Array.isArray(data?.items) || (data.next && (typeof data.next !== "string" || data.next <= (after || "")))) {
+          throw Error("Unexpected catalog response");
+        }
+        items.push(...data.items.filter(row => row.id && row.name && allowedCatalogTypes.includes(row.type)));
+        after = data.next;
+      } while (after);
+      setOptions(catalogOptions(items));
+      setLoading(false);
+    }
+    load().catch(err => {
+      if (signal.aborted) return;
+      setError(requestError(err, "Could not load the public catalog."));
+      setLoading(false);
+    });
+    return () => controller.abort();
+  }, [path, retry]);
+
+  const term = normalizeName(query);
+  const singular = term.length > 3 && term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term;
+  const matches = options.filter(option => option.name.includes(singular));
+  const exact = option => option.name === term || option.name === singular;
+  return <div className={styles.catalog}>
+    <label htmlFor="catalog-search">Search the public catalog</label>
+    <DropDownSelect
+      placeholder="Browse or type an item name"
+      disabled={saving || !!error}
+      inputValue={query}
+      onChange={text => { setQuery(text); onSelect(""); }}
+      onSelect={option => { setQuery(""); onSelect(option?.value || ""); }}
+      options={term ? matches.sort((a, b) => Number(exact(b)) - Number(exact(a))) : options}
+      noOptionsMessage={() => options.length ? "No matching public items." : "No public items available."}
+      selectProps={{
+        inputId: "catalog-search",
+        instanceId: "catalog-search",
+        value: options.find(option => option.value === value) || null,
+        filterOption: null,
+        isClearable: true,
+        isLoading: loading,
+        openMenuOnFocus: true,
+        autoFocus: !!initialQuery,
+        maxMenuHeight: 260,
+        classNamePrefix: "catalog",
+        styles: {},
+        theme: theme => ({ ...theme, colors: { ...theme.colors, primary: "#186438", primary25: "#ecf7ef" } }),
+      }}
+    />
+    {error && <p role="alert" className={styles.error}>{error} <button type="button"
+      onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
+  </div>;
+}
+
+function OfferForm({ path, offer, saving, onSave, onCancel, catalogQuery }) {
   const [item, setItem] = useState("");
   const [draft, setDraft] = useState(() => offer ? {
     price: Number.isSafeInteger(offer.price_cents) ? (offer.price_cents / 100).toFixed(2) : "",
@@ -200,7 +190,7 @@ function OfferForm({ offer, saving, onSave, onCancel, catalogQuery }) {
   return (
     <form className={styles.form} onSubmit={submit}>
       <fieldset disabled={saving}>
-        {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker initialQuery={catalogQuery} value={item} onSelect={setItem} />}
+        {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker path={path} saving={saving} initialQuery={catalogQuery} value={item} onSelect={setItem} />}
         <div className={styles.fields}>
           <label>
             Unit price (USD)
@@ -309,6 +299,7 @@ function InventoryOffers({ store, saving, setSaving, catalogQuery }) {
       {status && <p role="status">{status}</p>}
       {!readOnly && editing !== undefined && (
         <OfferForm
+          path={path}
           key={editing ? editing.id + "/" + editing.revision : "new"}
           catalogQuery={catalogQuery}
           offer={editing}

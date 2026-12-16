@@ -141,3 +141,12 @@
 .page .search input { flex: 1; }
 .page .search button { flex-shrink: 0; }
 .page p { margin: 12px 0; }
+
+.catalog { margin-top: 8px; }
+.catalog label { margin-bottom: 6px; }
+.catalog :global(.catalog__control) { min-height: 46px; border-color: #817c73; }
+.catalog :global(.catalog__menu) { z-index: 5; }
+.catalog :global(.catalog__option) { cursor: pointer; padding: 12px; }
+.catalog :global(.catalog__input-container) input { min-height: 0; }
+.catalog :global(.custom) { text-align: left; }
+.catalog :global(.catalog__placeholder) { font-size: 15px; color: #515151; }
