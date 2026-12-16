@@ -42,11 +42,16 @@ jobs:
             return {headers, store};
           }
           const { default:assert }=await import('node:assert/strict');
-          const {headers, store}=await check('supplier');
+          console.log("::notice::Starting read-only session");
+          const session=await check('supplier');
+          if(typeof session==='string') throw Error('Unable to verify QA session');
+          const {headers, store}=session;
+          console.log("::notice::Owner signed in");
           const path='/api/stores/manage/'+store+'/shipping-plan';
           assert.equal((await send(path)).status,401);
           async function read(endpoint) {
             const res=await send('/api/'+endpoint,{headers});
+            console.log("::notice::Read "+endpoint.split("/").pop().replace(/[a-f0-9]{24}/,"profile")+" HTTP "+res.status);
             assert.equal(res.status,200);
             return res.json();
           }
