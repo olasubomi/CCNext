@@ -44,14 +44,17 @@ jobs:
           const { default:assert }=await import('node:assert/strict');
 
           const owner=await check('supplier');
+          console.log("::notice::Signed in "+Boolean(owner?.id));
           if (!owner?.id) throw Error('Sign-in required');
           const path='/api/stores/'+owner.store+'/inventory-v2/catalog';
           const items=[];
           let after;
           do {
             const res=await send(path+(after?'?after='+after:''),{headers:owner.headers});
+            console.log("::notice::HTTP "+res.status);
             if (!res.ok) throw Error('Catalog HTTP '+res.status);
             const data=await res.json();
+            console.log("::notice::Retrieved "+data.items.length+" choices.");
             for (const item of data.items) {
               assert.ok(['id,name,type','id,image,name,type'].includes(Object.keys(item).sort().join(',')));
               items.push(item);
