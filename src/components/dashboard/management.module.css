@@ -977,9 +977,24 @@ cursor: pointer;
 .storeInfo .span p { font-size: 16px; font-weight: 600; margin: 16px 0 8px; }
 .storeInfo .searchbtn { cursor: pointer; }
 
-.summaryCard { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px 18px; }
+.summaryCard { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px 10px; }
 .summaryCard button { min-height: 40px; justify-content: center; }
 .summaryCard .border { width: 100%; }
 .summaryCard2 button { min-height: 44px; height: auto; padding: 6px; }
 .summaryCard2 .name { padding: 0; }
 .menuHelp { font-size: 14px; margin: 8px 0; }
+
+.summaryCard button .name, .summaryCard2 button .name,
+.summaryCard button .activeText, .summaryCard2 button .activeText2 {
+  color: #000;
+  font-weight: 500;
+}
+.summaryCard button[aria-pressed="true"], .summaryCard2 button[aria-pressed="true"] {
+  background: #fff1e3;
+  border-radius: 4px;
+  box-shadow: inset 0 -3px #e76f00;
+}
+.summaryCard .border { border: none; }
+.summaryCard button { padding: 8px 6px; }
+.summaryCard button:hover, .summaryCard2 button:hover { background: #fff1e3; }
+.summaryCard button:focus-visible, .summaryCard2 button:focus-visible { outline: 2px solid #186438; }
