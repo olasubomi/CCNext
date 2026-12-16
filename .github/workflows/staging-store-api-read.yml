@@ -2,14 +2,14 @@ name: CCD-510 Staging owner inventory access
 
 on:
   push:
-    branches: [qa/ccd510-catalog-read]
+    branches: [qa/ccd510-visual-read]
     paths: ['.github/workflows/staging-store-api-read.yml']
 
 permissions: {}
 
 jobs:
   scope:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-catalog-read'
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd510-visual-read'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -53,16 +53,27 @@ jobs:
             if (!res.ok) throw Error('Catalog HTTP '+res.status);
             const data=await res.json();
             for (const item of data.items) {
-              assert.ok(Object.keys(item).sort().join(',')==='id,name,type');
+              assert.ok(['id,name,type','id,image,name,type'].includes(Object.keys(item).sort().join(',')));
               items.push(item);
             }
             after=data.next;
           } while (after);
+          console.log("::notice::Catalog choices "+items.length+", with image "+items.filter(i=>i.image).length);
           const names=['salt','Red Bell Pepper'];
           for (const name of names) {
             const res=await send('/api/items/1?type=Product&status=Public&name='+encodeURIComponent(name));
             const results=(await res.json()).data.items;
             assert.ok(items.some(i=>i.name===name && results.some(r=>r._id===i.id && r.item_name===name)));
+            const url=new URL(items.find(i=>i.name===name).image);
+            assert.ok(url.origin==="https://res.cloudinary.com" && url.pathname.includes("/image/upload/"));
+            const sizes=[];
+            for(const src of [url.href,url.href.replace("/image/upload/","/image/upload/c_fill,w_80,h_80,f_auto,q_auto/")]){
+              const img=await fetch(src,{redirect:"error",signal:AbortSignal.timeout(12000),headers:{Accept:"image/webp,image/*"}});
+              if(!img.ok)console.log("::error::Image HTTP "+img.status);
+              assert.ok(img.ok && img.headers.get("content-type").startsWith("image/"));
+              sizes.push((await img.arrayBuffer()).byteLength);
+            }
+            console.log("::notice::"+name+" bytes original and thumbnail "+sizes.join(", "));
           }
           console.log('::notice::Eligible public choices '+items.length+'. Salt and Red Bell Pepper match Marketplace by name and ID.');
           JS
