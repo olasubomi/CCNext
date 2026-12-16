@@ -1,8 +1,6 @@
-import dynamic from "next/dynamic";
 import styles from "../dashboard/purchasingInventory.module.css";
 import management from "../dashboard/management.module.css";
 
-const SupplierDirectory = dynamic(() => import("./SupplierDirectory"), { ssr: false });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const sources = new Map([
   ["SUPPLIER_DIRECT", "Vendor ships directly"],
@@ -36,7 +34,6 @@ export default function ShippingOverview({ storeId, overview }) {
       )}
     </section>
     {overview.leadStorage === true && <p>To map a product, search in Meals/Products and choose Map product.</p>}
-    <SupplierDirectory key={storeId + ":" + overview.leadStorage} storeId={storeId} storage={overview.leadStorage === true} />
     </>
   );
 }

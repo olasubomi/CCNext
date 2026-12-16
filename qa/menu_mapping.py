@@ -2,13 +2,36 @@ from playwright.sync_api import sync_playwright
 
 from urllib.parse import urlparse
 store='a'*24
+assigned=False
+saved={}
 def route(r):
  u=urlparse(r.request.url)
  if u.netloc=="staging.chopchow.app" and r.request.method=="GET":return r.continue_()
  if u.netloc!="chopchowserver2.onrender.com":return r.abort()
- hdr={"access-control-allow-origin":"https://staging.chopchow.app","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"}
+ hdr={"access-control-allow-origin":"https://staging.chopchow.app","access-control-allow-methods":"GET,POST,PATCH,OPTIONS","access-control-allow-headers":"authorization,content-type"}
  if r.request.method=="OPTIONS":return r.fulfill(status=204,headers=hdr)
  if not u.path.startswith('/api/'):return r.abort()
+ if u.path.endswith("/supplier-leads"):
+  assert r.request.method=="GET"
+  return r.fulfill(headers=hdr,json=dict(revision=1,leads=[dict(supplier="Kitchen",product="Pot",platform="",email="",url="")]))
+ if u.path.endswith("/inventory-v2/managed-stores"):
+  return r.fulfill(headers=hdr,json=dict(stores=[dict(id=store,name="Demo")] if assigned else []))
+ if u.path.endswith("/items/1"):
+  assert "name=Rice" in u.query
+  return r.fulfill(headers=hdr,json=dict(data=dict(items=[
+   dict(_id=status,item_name="Rice",item_type="Product",item_status=[dict(status=status)]) for status in ["Public","Private"]])))
+ if "/stores/"+store+"/inventory-v2" in u.path:
+  assert assigned
+  if r.request.method=="GET":return r.fulfill(headers=hdr,json=dict(offers=list(saved.values())))
+  body=r.request.post_data_json
+  if r.request.method=="POST":
+   assert body["item"]=="Public" and body["availability"]=="UNAVAILABLE"
+   saved["rice"]=dict(body,id="rice",store=store,item_name="Rice",revision=0)
+  else:
+   assert r.request.method=="PATCH" and body["revision"]==0 and u.path.endswith("/rice")
+   saved["rice"].update(body)
+   saved["rice"]["revision"]=1
+  return r.fulfill(headers=hdr,json=dict(offer=saved["rice"]))
  if '/inventory/user-inventory/' in u.path:
   def row(i,name,store_id=store):
    return dict(_id="legacy"+str(i),item=dict(_id="item"+str(i),item_name=name),storeId=[dict(_id=store_id)],item_type="Product")
@@ -62,5 +85,36 @@ with sync_playwright() as p:
   button.click()
   page.get_by_text('Estimated contribution $6.76 · 45.1%').wait_for()
   assert page.get_by_text('Save private draft').count()==0
+  def click(name):page.get_by_role("button",name=name,exact=True).click()
+  click("Supplier directory")
+  page.get_by_text("Kitchen",exact=True).wait_for()
+  page.get_by_label("Supplier",exact=True).fill("Draft")
+  click("Purchasing inventory")
+  page.get_by_text("You don’t have inventory access",exact=False).wait_for()
+  assert not page.get_by_text("Add offer",exact=True).count()
+  click("Supplier directory")
+  assert page.get_by_label("Supplier",exact=True).input_value()=="Draft"
+  assigned=True
+  click("Meals/Products")
+  search.fill("Rice")
+  click("Add from public catalog")
+  catalog=page.get_by_label("Search the public catalog")
+  catalog.wait_for()
+  assert catalog.input_value()=="Rice"
+  click("Search")
+  page.get_by_label("Catalog item").select_option("Public")
+  assert not page.locator("option[value=Private]").count()
+  page.get_by_label("Unit price").fill("6.00")
+  page.get_by_label("Units in stock").fill("2")
+  click("Save offer")
+  click("Edit offer")
+  page.get_by_label("Units in stock").fill("5")
+  click("Save offer")
+  page.get_by_text("5 units",exact=True).wait_for()
+  assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+  click("Refresh offers")
+  page.get_by_text("5 units",exact=True).wait_for()
+  saved.clear()
+  assigned=False
   print('passed',w)
  b.close()

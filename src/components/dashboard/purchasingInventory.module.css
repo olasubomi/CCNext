@@ -134,3 +134,10 @@
 .offer dd {
   margin: 0;
 }
+
+.page { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.page button, .page input, .page select { font: inherit; min-height: 44px; }
+.page .fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.page .search input { flex: 1; }
+.page .search button { flex-shrink: 0; }
+.page p { margin: 12px 0; }

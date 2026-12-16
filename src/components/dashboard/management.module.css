@@ -976,3 +976,10 @@ cursor: pointer;
 .storeInfo .suggestbtn { margin-right: 0; }
 .storeInfo .span p { font-size: 16px; font-weight: 600; margin: 16px 0 8px; }
 .storeInfo .searchbtn { cursor: pointer; }
+
+.summaryCard { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px 18px; }
+.summaryCard button { min-height: 40px; justify-content: center; }
+.summaryCard .border { width: 100%; }
+.summaryCard2 button { min-height: 44px; height: auto; padding: 6px; }
+.summaryCard2 .name { padding: 0; }
+.menuHelp { font-size: 14px; margin: 8px 0; }

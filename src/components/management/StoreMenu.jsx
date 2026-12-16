@@ -34,7 +34,7 @@ function menuRows(inventory, offers, storeId) {
   return Array.from(rows.values());
 }
 
-export default function StoreMenu({ storeId, overview }) {
+export default function StoreMenu({ storeId, overview, onAdd }) {
   const account = useSelector(state => state.Auth.authUser?._id);
   const path = overview?.store === storeId.toLowerCase() && overview.leadStorage === true
     ? "/stores/manage/" + encodeURIComponent(storeId) + "/shipping-plan" : null;
@@ -95,7 +95,6 @@ export default function StoreMenu({ storeId, overview }) {
         (selected ? row.id === selected : row.label.toLowerCase().includes(query.trim().toLowerCase()))),
     })).filter(group => group.items.length);
   const sample = context?.offers.find(offer => offer.id === "sample");
-  const inventoryLink = { pathname: "/dashboard/manage-store/inventory", query: { storeId } };
   const reload = () => setVersion(v => v + 1);
   function choose(text, id = "") {
     setSelected(id);
@@ -144,10 +143,12 @@ export default function StoreMenu({ storeId, overview }) {
         <Link className={styles.suggestbtn} href="/suggestmeal">+ New Suggestion</Link>
       </div>
     </div>
+    <p className={styles.menuHelp}>Search this store’s items above. To add an item from the public catalog, choose{" "}
+      <button type="button" className={styles.mapAction} onClick={() => onAdd(query)}>Add from public catalog</button>.
+    </p>
     {loading && <p role="status">Loading menu…</p>}
     {error && <p role="alert">{error} <button onClick={reload}>Retry</button></p>}
-    {!loading && !error && !groups.length && <p>{query || category ? "No matching items." : "No items in this store yet."}
-      {context && <> <Link className={styles.mapAction} href={inventoryLink}>View purchasing inventory</Link></>}</p>}
+    {!loading && !error && !groups.length && <p>{query || category ? "No matching items." : "No items in this store yet."}</p>}
     {groups.map(({ title, items }) => <div key={title}>
       <div className={styles.span}><p>{title}</p></div>
       <table className={styles.table}>
@@ -160,7 +161,7 @@ export default function StoreMenu({ storeId, overview }) {
             </td>
             <td>{row.price}</td>
             <td>{row.offer ? action(row.offer, "Map product") :
-              context && <Link className={styles.mapAction} href={inventoryLink}>Check inventory</Link>}
+              <button type="button" className={styles.mapAction} onClick={() => onAdd(row.label)}>Find in catalog</button>}
               {row.legacyId && <button className={styles.menuRemove} aria-label={"Remove " + row.label + " from menu"}
                 onClick={() => remove(row)}><IoIosCloseCircle color="#949494" size={20} /></button>}
             </td>
