@@ -33,6 +33,12 @@ import dayjs from "dayjs";
 import { SubAdmins } from "../../src/components/management";
 import ShippingOverview from "../../src/components/management/ShippingOverview";
 
+import dynamic from "next/dynamic";
+import inventoryStyles from "../../src/components/dashboard/purchasingInventory.module.css";
+
+const InventoryManager = dynamic(() => import("../../src/components/management/InventoryManager"), { ssr: false });
+const SupplierDirectory = dynamic(() => import("../../src/components/management/SupplierDirectory"), { ssr: false });
+
 const List = [
   {
     name: "Store Info",
@@ -42,6 +48,9 @@ const List = [
     name: "Meals/Products",
     id: 2,
   },
+  { name: "Purchasing inventory", id: 7 },
+  { name: "Supplier directory", id: 8, pilot: true },
+  { name: "Shipping", id: 9, pilot: true },
   {
     name: "Payment method",
     id: 3,
@@ -160,7 +169,18 @@ const Management = ({ storeId, routeReady }) => {
     }));
   }
 
+  const [catalogQuery, setCatalogQuery] = useState();
+  const [directoryVisited, setDirectoryVisited] = useState(false);
+  const overview = access?.shippingOverview;
+  const pilot = !!storeId && overview?.store === storeId.toLowerCase();
+  const tabs = List.filter(tab => !tab.pilot || pilot);
+  function addFromCatalog(query) {
+    setCatalogQuery(query.trim());
+    setActive(7);
+  }
   const handleActive = (id) => {
+    if (id === 8) setDirectoryVisited(true);
+    if (id !== 7) setCatalogQuery(undefined);
     setActive(id);
   };
 
@@ -375,18 +395,11 @@ const Management = ({ storeId, routeReady }) => {
           {storeData && access && (
             <>
               <h2>{storeData.store_name}</h2>
-              <Link
-                className={styles.inventoryLink}
-                href={{ pathname: "/dashboard/manage-store/inventory", query: { storeId } }}
-              >
-                Purchasing inventory
-              </Link>
-              <ShippingOverview storeId={storeId} overview={access.shippingOverview} />
           <div className={styles.flex}>
             {matches ? (
               <>
                 <div className={styles.summaryCard}>
-                  {List.map(elem => (
+                  {tabs.map(elem => (
                     <button
                       key={elem.id}
                       type="button"
@@ -403,7 +416,7 @@ const Management = ({ storeId, routeReady }) => {
               </>
             ) : (
               <div className={styles.summaryCard2}>
-                {List.map(elem => (
+                {tabs.map(elem => (
                   <button
                     key={elem.id}
                     type="button"
@@ -606,7 +619,21 @@ const Management = ({ storeId, routeReady }) => {
                 </>
               )}
               {active === 2 && (
-                <StoreMenu storeId={storeId} overview={access.shippingOverview} />
+                <StoreMenu storeId={storeId} overview={overview} onAdd={addFromCatalog} />
+              )}
+              {active === 7 && (
+                <section className={inventoryStyles.page}>
+                  <h2>Purchasing inventory</h2>
+                  <InventoryManager requestedStoreId={storeId} catalogQuery={catalogQuery} />
+                </section>
+              )}
+              {pilot && directoryVisited && (
+                <div hidden={active !== 8}>
+                  <SupplierDirectory key={storeId + ":" + overview.leadStorage} storeId={storeId} storage={overview.leadStorage === true} />
+                </div>
+              )}
+              {pilot && active === 9 && (
+                <ShippingOverview storeId={storeId} overview={overview} />
               )}
               {active === 3 && (
                 <div className={styles.store23}>

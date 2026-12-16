@@ -9,7 +9,6 @@ export default function SupplierDirectory({ storeId, storage }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [opened, setOpened] = useState(false);
   const [reload, setReload] = useState(0);
   const [saved, setSaved] = useState(null);
   const [conflict, setConflict] = useState(false);
@@ -19,7 +18,7 @@ export default function SupplierDirectory({ storeId, storage }) {
   const locked = busy || !!pending || (storage && !saved);
 
   useEffect(() => {
-    if (!storage || !opened) return;
+    if (!storage) return;
     const controller = new AbortController();
     const { signal } = controller;
     setBusy(true);
@@ -37,7 +36,7 @@ export default function SupplierDirectory({ storeId, storage }) {
       else setError("Could not load the saved list. Try again.");
     }).finally(() => { if (!signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [endpoint, storage, opened, reload]);
+  }, [endpoint, storage, reload]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -106,9 +105,9 @@ export default function SupplierDirectory({ storeId, storage }) {
   }
 
   return (
-    <details onToggle={e => { if (e.currentTarget.open) setOpened(true); }} className={styles.directory} data-hj-suppress="">
-      <summary>Supplier directory · {leads.length} leads</summary>
-      <p>These leads are unverified. Adding a lead does not publish a product or contact a supplier.</p>
+    <section className={styles.directory} data-hj-suppress="">
+      <h3>Supplier directory{(!storage || saved) && " · " + leads.length + " leads"}</h3>
+      <p>These private leads are unverified. Adding a lead does not contact a supplier or create inventory. To sell an item, use Purchasing inventory → Add offer.</p>
       {storage ? (
         <div>
           <p role="status">{busy ? "Working…" : !saved ? "Saved list unavailable" :
@@ -153,6 +152,6 @@ export default function SupplierDirectory({ storeId, storage }) {
           <button type="button" disabled={locked || conflict} onClick={() => setLeads(leads.filter(item => item !== r))}>Remove from list</button>
         </li>)}</ul>
       </>}
-    </details>
+    </section>
   );
 }

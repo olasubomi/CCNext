@@ -68,8 +68,9 @@ with sync_playwright() as p:
                 wait_until="networkidle",
             )
             print(w, enabled)
-            assert page.get_by_text("Demo market", exact=True).first.is_visible()
+            page.get_by_text("Demo market", exact=True).first.wait_for()
             panel = page.locator('section[aria-labelledby="shipping-overview"]')
+            if enabled: page.get_by_role("button", name="Shipping", exact=True).click()
             assert panel.count() == int(enabled)
             if enabled:
                 assert "$3.50" in panel.inner_text()
@@ -80,8 +81,8 @@ with sync_playwright() as p:
                 assert panel.evaluate(
                     "e=>e.scrollWidth<=e.clientWidth && e.getBoundingClientRect().right<=innerWidth"
                 )
-                directory = page.locator("details[data-hj-suppress]")
-                directory.locator("summary").click()
+                directory = page.locator("section[data-hj-suppress]")
+                page.get_by_role("button", name="Supplier directory", exact=True).click()
                 directory.get_by_label("Supplier", exact=True).fill("Test seller")
                 directory.get_by_label("Product", exact=True).fill("Cups")
                 directory.get_by_text("Add lead", exact=True).click()
@@ -110,8 +111,8 @@ with sync_playwright() as p:
         save_error = 0
         access["shippingOverview"] = dict(store=store, state="UNSET", leadStorage=True)
         page.reload(wait_until="networkidle")
-        directory = page.locator("details[data-hj-suppress]")
-        directory.locator("summary").click()
+        directory = page.locator("section[data-hj-suppress]")
+        page.get_by_role("button", name="Supplier directory", exact=True).click()
         directory.get_by_label("Supplier", exact=True).fill("Private demo")
         directory.get_by_label("Product", exact=True).fill("Rice")
         directory.get_by_text("Add lead", exact=True).click()
@@ -120,7 +121,7 @@ with sync_playwright() as p:
         directory.get_by_text("Saved version 1").wait_for(timeout=5000)
         assert saved["leads"][0]["supplier"] == "Private demo"
         page.reload(wait_until="networkidle")
-        directory.locator("summary").click()
+        page.get_by_role("button", name="Supplier directory", exact=True).click()
         directory.get_by_text("Private demo", exact=True).wait_for()
         directory.get_by_label("Supplier", exact=True).fill("Other demo")
         directory.get_by_label("Product", exact=True).fill("Cups")
