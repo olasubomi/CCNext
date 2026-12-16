@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Apply approved inventory-only access once and verify
+      - name: Verify inventory-only access without changes
         env:
           SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
           SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
@@ -73,14 +73,7 @@ jobs:
           const assigned=async()=> (await read(owner,'/api/stores/inventory-v2/managed-stores')).stores.some(row=>row.id===store);
           if ((await assigned())!==target.inventory) throw Error('Inconsistent access');
           console.log('::notice::Verified eligible pilot owner. Inventory '+target.inventory+', fulfillment off.');
-          if (!target.inventory) {
-            if (process.env.GITHUB_RUN_ATTEMPT!=='1') throw Error('Read-only retry');
-            const response=await send(path,{method:'PATCH',headers:{...admin.headers,'Content-Type':'application/json'},
-              body:JSON.stringify({user:owner.id,revision:before.revision,inventory:true,fulfillment:false,
-                reason:'CCD-510 Owner approved staging inventory access to add and edit offers. Fulfillment stays disabled.'})});
-            console.log('::notice::Audited inventory change HTTP '+response.status);
-            if (!response.ok) throw Error('Permission update failed');
-          }
+          if (!target.inventory) throw Error('Inventory permission missing');
           const after=await read(admin,path);
           const expected=before.accounts.map(a=>a.id===owner.id?{...a,inventory:true}:a);
           if (after.revision!==before.revision+Number(!target.inventory) ||
