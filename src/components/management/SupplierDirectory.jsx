@@ -107,7 +107,7 @@ export default function SupplierDirectory({ storeId, storage }) {
   return (
     <section className={styles.directory} data-hj-suppress="">
       <h3>Supplier directory{(!storage || saved) && " · " + leads.length + " leads"}</h3>
-      <p>These private leads are unverified. Adding a lead does not contact a supplier or create inventory. To sell an item, use Purchasing inventory → Add offer.</p>
+      <p>These private leads are unverified. Adding a lead does not contact a supplier or create inventory. Use Inventory → Add offer to set price and stock. On an eligible offer, choose Map product to try a saved lead in a shipping estimate.</p>
       {storage ? (
         <div>
           <p role="status">{busy ? "Working…" : !saved ? "Saved list unavailable" :

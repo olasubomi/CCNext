@@ -18,7 +18,6 @@ import {
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "../../src/util/Api";
 import { storeRequestMessage } from "../../src/util/storeManagement";
-import StoreMenu from "../../src/components/management/StoreMenu";
 import { useMediaQuery } from "../../src/hooks/usemediaquery";
 import { IoIosCloseCircle } from "react-icons/io";
 import { BsFillCreditCard2BackFill } from "react-icons/bs";
@@ -34,7 +33,6 @@ import { SubAdmins } from "../../src/components/management";
 import ShippingOverview from "../../src/components/management/ShippingOverview";
 
 import dynamic from "next/dynamic";
-import inventoryStyles from "../../src/components/dashboard/purchasingInventory.module.css";
 
 const InventoryManager = dynamic(() => import("../../src/components/management/InventoryManager"), { ssr: false });
 const SupplierDirectory = dynamic(() => import("../../src/components/management/SupplierDirectory"), { ssr: false });
@@ -45,10 +43,9 @@ const List = [
     id: 1,
   },
   {
-    name: "Meals/Products",
+    name: "Inventory",
     id: 2,
   },
-  { name: "Purchasing inventory", id: 7 },
   { name: "Supplier directory", id: 8, pilot: true },
   { name: "Shipping", id: 9, pilot: true },
   {
@@ -169,18 +166,12 @@ const Management = ({ storeId, routeReady }) => {
     }));
   }
 
-  const [catalogQuery, setCatalogQuery] = useState();
   const [directoryVisited, setDirectoryVisited] = useState(false);
   const overview = access?.shippingOverview;
   const pilot = !!storeId && overview?.store === storeId.toLowerCase();
   const tabs = List.filter(tab => !tab.pilot || pilot);
-  function addFromCatalog(query) {
-    setCatalogQuery(query.trim());
-    setActive(7);
-  }
   const handleActive = (id) => {
     if (id === 8) setDirectoryVisited(true);
-    if (id !== 7) setCatalogQuery(undefined);
     setActive(id);
   };
 
@@ -619,13 +610,7 @@ const Management = ({ storeId, routeReady }) => {
                 </>
               )}
               {active === 2 && (
-                <StoreMenu storeId={storeId} overview={overview} onAdd={addFromCatalog} />
-              )}
-              {active === 7 && (
-                <section className={inventoryStyles.page}>
-                  <h2>Purchasing inventory</h2>
-                  <InventoryManager requestedStoreId={storeId} catalogQuery={catalogQuery} />
-                </section>
+                <InventoryManager requestedStoreId={storeId} profile overview={overview} />
               )}
               {pilot && directoryVisited && (
                 <div hidden={active !== 8}>

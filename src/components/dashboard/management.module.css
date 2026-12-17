@@ -998,3 +998,13 @@ cursor: pointer;
 .summaryCard button { padding: 8px 6px; }
 .summaryCard button:hover, .summaryCard2 button:hover { background: #fff1e3; }
 .summaryCard button:focus-visible, .summaryCard2 button:focus-visible { outline: 2px solid #186438; }
+
+.inventoryTools { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.inventoryTools button { cursor: pointer; background: white; color: #186438; border: 1px solid #186438;
+  font-size: 15px; padding: 8px 14px; border-radius: 6px; min-height: 44px; }
+.inventoryTools button:first-child { background: #186438; color: #fff; }
+.inventoryTools button:disabled, .mapAction:disabled { opacity: .55; cursor: default; }
+.menuRow small { display: block; font-size: 13px; margin-top: 4px; }
+.menuRow > :first-child { width: 36%; }
+.menuRow td:last-child button { display: block; text-align: left; }
+.menuRow .menuRemove { color: #85412c; font-size: 13px; text-decoration: underline; }

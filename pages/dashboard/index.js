@@ -23,7 +23,7 @@ const views = {
     title: "Supplier", heading: "Run your stores",
     links: [
       ["/dashboard/manage-store", "Manage stores", "Update store profiles and review staff."],
-      ["/dashboard/manage-store/inventory", "Purchasing inventory", "Review prices and stock at assigned stores."],
+      ["/dashboard/manage-store/inventory", "Inventory", "Review prices and stock at assigned stores."],
       ["/dashboard/orders/orders", "Supplier orders", "Review paid orders and update fulfillment."],
       ["/dashboard/suggestedmeals", "Suggestions", "Review your contributions to the marketplace."],
     ],

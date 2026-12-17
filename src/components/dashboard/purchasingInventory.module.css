@@ -170,3 +170,9 @@
 .optionName { flex: 1; min-width: 0; font-weight: 500; line-height: 1.3; }
 .optionName small { display: block; font-weight: 400; font-size: 13px; }
 .catalogOption .listed { color: #185936; background: #e6f4eb; padding: 3px 6px; border-radius: 4px; font-size: 12px; }
+
+.inventoryPage { width: min(100%, 96rem); padding: 24px 16px 90px; margin: auto; box-sizing: border-box; }
+.inventoryPage, .section { font-size: 16px; line-height: 1.45; }
+.inventoryPage > a { color: #186438; text-decoration: underline; }
+.inventoryPage select { max-width: 100%; min-height: 44px; }
+.section .page { padding: 0; }
