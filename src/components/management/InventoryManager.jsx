@@ -1,3 +1,4 @@
+import StoreMenu from "./StoreMenu";
 import CatalogOption from "./CatalogOption";
 import { DropDownSelect } from "../select/select";
 import Link from "next/link";
@@ -6,7 +7,6 @@ import api from "../../util/Api";
 import styles from "../dashboard/purchasingInventory.module.css";
 
 const allowedCatalogTypes = ["Product", "Meal", "Utensil"];
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const newOffer = {
   price: "",
   tax: "0",
@@ -252,17 +252,20 @@ function OfferForm({ offers, path, offer, saving, onSave, onCancel, catalogQuery
   );
 }
 
-function InventoryOffers({ store, saving, setSaving, catalogQuery }) {
+function InventoryOffers({ store, saving, setSaving, profile, overview }) {
   const path = `/stores/${encodeURIComponent(store.id)}/inventory-v2`;
-  const offers = useInventoryList(path, "offers", "Purchasing inventory could not load. Try again.");
-  const [editing, setEditing] = useState(catalogQuery === undefined ? undefined : null);
+  const offers = useInventoryList(path, "offers", "Inventory could not load. Try again.");
+  const [editing, setEditing] = useState();
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const writeInProgress = useRef(false);
   const readOnly = offers.loading || !!offers.error;
   const locked = readOnly || saving;
 
-  function openOffer(offer) {
+  function openOffer(offer, query = "") {
+    setCatalogQuery(query.trim());
     setEditing(offer);
     setError("");
     setStatus("");
@@ -291,6 +294,7 @@ function InventoryOffers({ store, saving, setSaving, catalogQuery }) {
         ? rows.map(row => row.id === saved.id ? saved : row)
         : [...rows, saved]);
       if (offer === editing || !removeOffer) setEditing(undefined);
+      setVersion(v => v + 1);
       setStatus(removeOffer ? "Offer removed from sale." : "Offer saved.");
     } catch (error) {
       const fallback = error.response?.status === 409 && offer
@@ -303,55 +307,29 @@ function InventoryOffers({ store, saving, setSaving, catalogQuery }) {
     }
   }
 
+  const editor = !readOnly && editing !== undefined && (
+    <div className={styles.page}>
+      <OfferForm offers={offers.rows} path={path} catalogQuery={catalogQuery} offer={editing}
+        saving={saving} onSave={payload => writeOffer(payload)} onCancel={() => openOffer(undefined)} />
+    </div>
+  );
+  const actions = {
+    locked: locked || editing !== undefined,
+    add: query => openOffer(null, query),
+    edit: offer => openOffer(offer),
+    unlist: offer => writeOffer(null, offer),
+    refresh: () => { offers.reload(); setVersion(v => v + 1); },
+  };
   return (
-    <section className={styles.section} aria-labelledby="offers-heading">
-      <div className={styles.heading}>
-        <h2 id="offers-heading">{store.name} offers</h2>
-        <div className={styles.actions}>
-          <button type="button" className={styles.secondary} disabled={saving || offers.loading} onClick={offers.reload}>Refresh offers</button>
-          <button type="button" className={styles.primary} disabled={locked} onClick={() => openOffer(null)}>Add offer</button>
-        </div>
-      </div>
+    <section className={styles.section} aria-label="Store inventory">
+      <h2>{profile ? "Inventory" : store.name}</h2>
       {offers.loading && <p role="status">Loading offers…</p>}
-      {offers.error && <p role="alert" className={styles.error}>{offers.error}</p>}
+      {offers.error && <p role="alert" className={styles.error}>{offers.error} <button onClick={actions.refresh}>Retry</button></p>}
       {offers.signedOut && <SignInLink />}
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {status && <p role="status">{status}</p>}
-      {!readOnly && editing !== undefined && (
-        <OfferForm
-          offers={offers.rows}
-          path={path}
-          key={editing ? editing.id + "/" + editing.revision : "new"}
-          catalogQuery={catalogQuery}
-          offer={editing}
-          saving={saving}
-          onSave={payload => writeOffer(payload)}
-          onCancel={() => openOffer(undefined)}
-        />
-      )}
-      {offers.rows?.length === 0 && editing === undefined && <p>No offers yet. Choose Add offer to find a public product, meal or utensil and set this store’s price and stock.</p>}
-      {offers.rows?.length > 0 && (
-        <ul className={styles.offers}>
-          {offers.rows.map(offer => (
-            <li key={offer.id} className={styles.offer}>
-              <h3>{offer.item_name || "Catalog item unavailable"}</h3>
-              <p>{offer.availability === "AVAILABLE" ? "Available" : "Unavailable"}</p>
-              <dl>
-                <div><dt>Unit price</dt><dd>{Number.isSafeInteger(offer.price_cents) ? usd.format(offer.price_cents / 100) : "—"}</dd></div>
-                <div><dt>Tax rate</dt><dd>{Number.isSafeInteger(offer.tax_bps) ? `${offer.tax_bps / 100}%` : "—"}</dd></div>
-                <div><dt>Stock</dt><dd>{offer.stock_policy === "TRACKED" ? `${offer.quantity_in_stock} units` :
-                  offer.stock_policy === "MADE_TO_ORDER" ? "Made to order" : "Unconfirmed"}</dd></div>
-              </dl>
-              <div className={styles.actions}>
-                <button type="button" className={styles.secondary} disabled={locked} onClick={() => openOffer(offer)}>Edit offer</button>
-                {offer.availability === "AVAILABLE" && (
-                  <button type="button" className={styles.secondary} disabled={locked} onClick={() => writeOffer(null, offer)}>Remove from sale</button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <StoreMenu key={version} storeId={store.id} profile={profile} overview={overview}
+        offers={offers.rows || []} actions={actions} editing={editing} editor={editor} />
     </section>
   );
 }
@@ -360,7 +338,7 @@ function SignInLink() {
   return <Link href="/login">Sign in to manage inventory</Link>;
 }
 
-export default function InventoryManager({ requestedStoreId, catalogQuery }) {
+export default function InventoryManager({ requestedStoreId, profile = false, overview }) {
   const managed = useInventoryList("/stores/inventory-v2/managed-stores", "stores", "Managed stores could not load. Try again.");
   const [storeId, setStoreId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -371,7 +349,6 @@ export default function InventoryManager({ requestedStoreId, catalogQuery }) {
 
   return (
     <>
-      <p>Each offer sets the price and availability for one catalog item at this store. You can use public items suggested by others.</p>
       {managed.loading && <p role="status">Loading managed stores…</p>}
       {managed.error && <p role="alert" className={styles.error}>{managed.error}</p>}
       {managed.signedOut ? <SignInLink /> : managed.error &&
@@ -379,7 +356,7 @@ export default function InventoryManager({ requestedStoreId, catalogQuery }) {
       {requestedStoreId && managed.rows && !selectedStore && (
         <p role="status">You don’t have inventory access for this store. Ask a platform administrator to check the store’s checkout setup and your Inventory permission under Supplier permissions.</p>
       )}
-      {!requestedStoreId && managed.rows?.length === 0 && <p>This account has no stores assigned for managing purchasing inventory.</p>}
+      {!requestedStoreId && managed.rows?.length === 0 && <p>This account has no stores assigned for managing inventory.</p>}
       {!requestedStoreId && stores.length > 0 && (
         <label className={styles.store}>
           Store
@@ -389,7 +366,8 @@ export default function InventoryManager({ requestedStoreId, catalogQuery }) {
           </select>
         </label>
       )}
-      {selectedStore && <InventoryOffers key={selectedStore.id} store={selectedStore} saving={saving} setSaving={setSaving} catalogQuery={catalogQuery} />}
+      {profile && !managed.loading && !selectedStore && <StoreMenu storeId={requestedStoreId} profile overview={overview} />}
+      {selectedStore && <InventoryOffers key={selectedStore.id} store={selectedStore} saving={saving} setSaving={setSaving} profile={profile} overview={overview} />}
     </>
   );
 }

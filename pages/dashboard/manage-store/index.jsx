@@ -132,7 +132,7 @@ export default function ManageStores() {
         <div>
           <h2>Manage Stores</h2>
           <nav className={styles.storeActions} aria-label="Store operations">
-            <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Purchasing inventory</Link>
+            <Link className={styles.inventoryLink} href="/dashboard/manage-store/inventory">Inventory</Link>
             <Link className={styles.inventoryLink} href="/dashboard/orders/orders">Supplier orders</Link>
           </nav>
         </div>

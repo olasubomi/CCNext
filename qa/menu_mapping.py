@@ -13,7 +13,7 @@ def route(r):
   return r.fulfill(content_type="image/svg+xml",body='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><circle cx="40" cy="40" r="32" fill="orange"/></svg>')
  if u.netloc=="staging.chopchow.app" and r.request.method=="GET":return r.continue_()
  if u.netloc!="chopchowserver2.onrender.com":return r.abort()
- hdr={"access-control-allow-origin":"https://staging.chopchow.app","access-control-allow-methods":"GET,POST,PATCH,OPTIONS","access-control-allow-headers":"authorization,content-type"}
+ hdr={"access-control-allow-origin":"https://staging.chopchow.app","access-control-allow-methods":"GET,POST,PATCH,DELETE,OPTIONS","access-control-allow-headers":"authorization,content-type"}
  if r.request.method=="OPTIONS":return r.fulfill(status=204,headers=hdr)
  if not u.path.startswith('/api/'):return r.abort()
  if u.path.endswith("/supplier-leads"):
@@ -34,18 +34,21 @@ def route(r):
   body=r.request.post_data_json
   if r.request.method=="POST":
    assert body["item"]=="Public" and body["availability"]=="UNAVAILABLE"
-   saved["rice"]=dict(body,id="rice",store=store,item_name="Rice",revision=0)
+   saved["rice"]=dict(body,id="rice",store=store,item_name="Rice",item_type="Product",revision=0)
   else:
-   assert r.request.method=="PATCH" and body["revision"]==0 and u.path.endswith("/rice")
-   saved["rice"].update(body)
-   saved["rice"]["revision"]=1
+   assert body["revision"]==saved["rice"]["revision"] and u.path.endswith("/rice")
+   if r.request.method=="DELETE":saved["rice"]["availability"]="UNAVAILABLE"
+   else:
+    assert r.request.method=="PATCH"
+    saved["rice"].update(body)
+   saved["rice"]["revision"]+=1
   return r.fulfill(headers=hdr,json=dict(offer=saved["rice"]))
  if '/inventory/user-inventory/' in u.path:
   def row(i,name,store_id=store):
    return dict(_id="legacy"+str(i),item=dict(_id="item"+str(i),item_name=name),storeId=[dict(_id=store_id)],item_type="Product")
   return r.fulfill(headers=hdr,json=dict(data=dict(inventoryItems=[row(i,"Other"+str(i)) for i in range(6)]+[row(8,"Bowl"),row(9,"Bowl"),row(10,"Foreign","b"*24)])))
  if u.path.endswith('/shipping-plan'):
-  if r.request.method=='GET':return r.fulfill(headers=hdr,json=dict(offers=[dict(id='sample',price=1499,discount=0,name='Demo'),dict(id='offer8',itemId='item8',name='Bowl',price=1299,discount=100,type='Product'),dict(id='offer7',itemId='item7',name='Soup',price=500,discount=0,type='Meal')],leads=[dict(id='sample',name='Sample vendor')],revision=0,editable=False))
+  if r.request.method=='GET':return r.fulfill(headers=hdr,json=dict(offers=[dict(id='sample',price=1499,discount=0,name='Demo'),dict(id='offer8',itemId='item8',name='Bowl',price=1299,discount=100,type='Product'),dict(id='offer7',itemId='item7',name='Soup',price=500,discount=0,type='Meal')]+[dict(id=o['id'],itemId=o['item'],name=o['item_name'],price=o['price_cents'],discount=0,type=o['item_type']) for o in saved.values()],leads=[dict(id='sample',name='Sample vendor'),dict(id='lead1',name='Kitchen · Pot')],revision=0,editable=False))
   plan=r.request.post_data_json["plan"]
   assert plan["inventory"]=="sample" and plan["samplePrice"]==1499
   shipping=0 if plan["threshold"]==1499 else plan["fee"]
@@ -62,7 +65,7 @@ with sync_playwright() as p:
  for w in [390,1440]:
   page.set_viewport_size(dict(width=w,height=844))
   page.goto('https://staging.chopchow.app/dashboard/management?storeId='+store,timeout=90000)
-  page.get_by_role("button",name="Meals/Products").click()
+  page.get_by_role("button",name="Inventory",exact=True).click()
   search=page.get_by_label("Search meals and products")
   page.get_by_text("Soup",exact=True).wait_for()
   assert not page.get_by_text("Foreign").count()
@@ -97,13 +100,13 @@ with sync_playwright() as p:
   click("Supplier directory")
   page.get_by_text("Kitchen",exact=True).wait_for()
   page.get_by_label("Supplier",exact=True).fill("Draft")
-  click("Purchasing inventory")
+  click("Inventory")
   page.get_by_text("You don’t have inventory access",exact=False).wait_for()
   assert not page.get_by_text("Add offer",exact=True).count()
   click("Supplier directory")
   assert page.get_by_label("Supplier",exact=True).input_value()=="Draft"
   assigned=True
-  click("Purchasing inventory")
+  click("Inventory")
   images.clear()
   click("Add offer")
   page.get_by_label("Search the public catalog").click()
@@ -114,13 +117,13 @@ with sync_playwright() as p:
   assert 0<len(images)<10
   page.get_by_label("Search the public catalog").press("Escape")
   click("Cancel")
-  click("Meals/Products")
+  assert not page.get_by_role("button",name="Purchasing inventory").count()
   search.fill("Rice")
-  click("Add from public catalog")
+  click("Add offer")
   catalog=page.get_by_label("Search the public catalog")
   catalog.wait_for()
   assert catalog.input_value()=="Rice"
-  assert page.get_by_text("Meals/Products",exact=True).evaluate("e=>getComputedStyle(e).color")=="rgb(0, 0, 0)"
+  assert page.get_by_role("button",name="Inventory",exact=True).locator("span").last.evaluate("e=>getComputedStyle(e).color")=="rgb(0, 0, 0)"
   page.get_by_role("option",name="Rice · Product").wait_for()
   catalog.fill("")
   assert page.get_by_role("listbox").get_by_role("option").count()==53
@@ -149,6 +152,10 @@ with sync_playwright() as p:
   page.get_by_label("Unit price").fill("6.00")
   page.get_by_label("Units in stock").fill("2")
   click("Save offer")
+  rice=page.get_by_role("row").filter(has=page.get_by_text("Rice",exact=True))
+  rice.get_by_role("button",name="Map product").wait_for()
+  rice.scroll_into_view_if_needed()
+  assert rice.count()==1
   click("Edit offer")
   page.get_by_label("Units in stock").fill("5")
   click("Save offer")
@@ -156,6 +163,20 @@ with sync_playwright() as p:
   assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
   click("Refresh offers")
   page.get_by_text("5 units",exact=True).wait_for()
+  rice.get_by_role("button",name="Map product").click()
+  page.get_by_text("Rice · $6.00",exact=True).wait_for()
+  page.get_by_label("Supplier lead").select_option("lead1")
+  assert page.get_by_label("Supplier lead").input_value()=="lead1"
+  assert page.get_by_text("5 units",exact=True).count()==1
+  page.goto("https://staging.chopchow.app/dashboard/manage-store/inventory?storeId="+store)
+  page.get_by_text("5 units",exact=True).wait_for()
+  assert not page.get_by_text("Map product",exact=True).count()
+  click("Edit offer")
+  page.get_by_role("combobox",name="Availability").select_option("AVAILABLE")
+  click("Save offer")
+  click("Remove from sale")
+  page.get_by_text("Offer removed from sale.",exact=True).wait_for()
+  assert saved["rice"]["availability"]=="UNAVAILABLE"
   saved.clear()
   assigned=False
   print('passed',w)

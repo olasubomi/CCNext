@@ -33,7 +33,7 @@ export default function ShippingOverview({ storeId, overview }) {
           {" "}Confirm the fulfillment source, offers, ZIP codes, fee and tax rate with your administrator.</p>
       )}
     </section>
-    {overview.leadStorage === true && <p>To map a product, search in Meals/Products and choose Map product.</p>}
+    {overview.leadStorage === true && <p>To map a product, search in Inventory and choose Map product.</p>}
     </>
   );
 }

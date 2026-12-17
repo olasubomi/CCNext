@@ -13,13 +13,13 @@ export default function PurchasingInventory() {
   const userId = useSelector(state => state.Auth.authUser?._id);
   return (
     <>
-      <Head><title>Purchasing inventory · Chop Chow</title></Head>
+      <Head><title>Inventory · Chop Chow</title></Head>
       <Header />
-      <main className={styles.page}>
+      <main className={styles.inventoryPage}>
         {requestedStoreId
           ? <Link href={{ pathname: "/dashboard/management", query: { storeId: requestedStoreId } }}>Back to store management</Link>
           : <Link href="/dashboard/manage-store">Back to Manage Stores</Link>}
-        <h1>Purchasing inventory</h1>
+        <h1>Inventory</h1>
         <p>Manage the products, meals, and utensils customers can buy from each store.</p>
         {invalidStoreSelection && <p role="alert">Choose a single store from Manage Stores.</p>}
         {router.isReady && !invalidStoreSelection && (
