@@ -1,92 +1,18 @@
 import styles from "../grocery/grocery.module.css";
 import { DropDownSelect } from "../select/select";
-import Image from "next/image";
 
 export const MobileInputs = ({
-  getItem,
-  searchValue,
-  selectCatalogItem,
+  grocerySearch,
+  selectionReset,
   setItemsToAdd,
-  setIsShow,
   addItemToGrocery,
   itemsToAdd,
-  item,
   measurements,
-  addJsonDataToGroceryList,
   savingItem,
 }) => {
   return (
     <div className={styles.grid2}>
-      <DropDownSelect
-        onChange={getItem}
-        inputValue={searchValue}
-        disabled={savingItem}
-        noOptionsMessage={() => (
-          <div className={styles.noOptions}>
-            <p className={styles.no_item}>Item Not Found</p>
-            <button className={styles.btn3} onClick={addJsonDataToGroceryList} disabled={savingItem}>
-              Add Item to List
-            </button>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                marginTop: "2rem",
-              }}
-            >
-              <div className={styles.line}></div>
-              <p className={styles.or}>OR</p>
-              <div className={styles.line}></div>
-            </div>
-            <p className={styles.add}>Add Details to Suggested Item</p>
-            <button
-              className={styles.btnOutline}
-              onClick={() => setIsShow(true)}
-            >
-              Suggest Item
-            </button>
-          </div>
-        )}
-        options={item}
-        onSelect={selectCatalogItem}
-        placeholder="Search meals, products and ingredients"
-        formatOptionLabel={(e, { context }) =>
-          context === "value" ? (
-            <div>
-              <p>{e.label}</p>
-            </div>
-          ) : (
-            <div className={styles.data}>
-              <div className={styles.flex3}>
-                {e?.image && (
-                  <Image
-                    src={e?.image}
-                    width={40}
-                    objectPosition="center"
-                    objectFit="cover"
-                    height={40}
-                    borderRadius="4px"
-                    style={{ borderRadius: "4px" }}
-                  />
-                )}
-                <p className={styles.labelName} style={{ marginLeft: "13px" }}>
-                  {e.label}
-                </p>
-              </div>
-              <div className={styles.second}>
-                <p className={styles.labelName}>{e.store}</p>
-              </div>
-              <div className={styles.third}>
-                <p className={styles.labelName} style={{ textAlign: "center" }}>
-                  {" "}
-                  {e.price}
-                </p>
-              </div>
-            </div>
-          )
-        }
-      />
+      {grocerySearch}
       <div className={styles.subgrid}>
         <input
           placeholder="Quantity"
@@ -98,6 +24,7 @@ export const MobileInputs = ({
           className={styles.inputbg}
         />
         <DropDownSelect
+          key={selectionReset}
           onChange={() => {}}
           disabled={savingItem}
           onSelect={(option) =>

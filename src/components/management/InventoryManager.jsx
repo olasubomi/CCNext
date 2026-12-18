@@ -1,12 +1,10 @@
 import StoreMenu from "./StoreMenu";
-import CatalogOption from "./CatalogOption";
-import { DropDownSelect } from "../select/select";
+import CatalogSearch, { allowedCatalogTypes } from "../select/CatalogSearch";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import api from "../../util/Api";
 import styles from "../dashboard/purchasingInventory.module.css";
 
-const allowedCatalogTypes = ["Product", "Meal", "Utensil"];
 const newOffer = {
   price: "",
   tax: "0",
@@ -58,94 +56,12 @@ function useInventoryList(path, field, failureMessage) {
   };
 }
 
-function normalizeName(name) {
-  return name.toLowerCase().trim().replace(/\s+/g, " ");
-}
-
-function catalogOptions(items) {
-  const labels = items.map(item => item.name + " · " + item.type);
-  const counts = new Map();
-  for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
-  return items.map((item, index) => ({
-    value: item.id,
-    name: normalizeName(item.name),
-    image: item.image,
-    type: item.type,
-    title: item.name + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
-    label: labels[index] + (counts.get(labels[index]) > 1 ? " · " + item.id.slice(-6) : ""),
-  })).sort((a, b) => a.label.localeCompare(b.label));
-}
-
 function CatalogPicker({ offers, path, value, onSelect, initialQuery = "", saving }) {
   const [query, setQuery] = useState(initialQuery);
-  const [options, setOptions] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function load() {
-      setLoading(true);
-      setError("");
-      const items = [];
-      let after;
-      do {
-        const { data } = await api.get(path + "/catalog", { params: { after }, signal, timeout: 15000 });
-        if (signal.aborted) return;
-        if (!Array.isArray(data?.items) || (data.next && (typeof data.next !== "string" || data.next <= (after || "")))) {
-          throw Error("Unexpected catalog response");
-        }
-        items.push(...data.items.filter(row => row.id && row.name && allowedCatalogTypes.includes(row.type)));
-        after = data.next;
-      } while (after);
-      setOptions(catalogOptions(items));
-      setLoading(false);
-    }
-    load().catch(err => {
-      if (signal.aborted) return;
-      setError(requestError(err, "Could not load the public catalog."));
-      setLoading(false);
-    });
-    return () => controller.abort();
-  }, [path, retry]);
-
-  const listed = new Set(offers.map(offer => offer.item));
-  const term = normalizeName(query);
-  const singular = term.length > 3 && term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term;
-  const matches = options.filter(option => option.name.includes(singular));
-  const missing = !loading && !error && !matches.length;
-  const exact = option => option.name === term || option.name === singular;
-  return <div className={styles.catalog}>
-    <label htmlFor="catalog-search">Search the public catalog</label>
-    <DropDownSelect
-      placeholder="Browse or type an item name"
-      disabled={saving || !!error}
-      inputValue={query}
-      onChange={text => { setQuery(text); onSelect(""); }}
-      onSelect={option => { setQuery(""); onSelect(option?.value || ""); }}
-      options={term ? matches.sort((a, b) => Number(exact(b)) - Number(exact(a))) : options}
-      formatOptionLabel={(option, { context }) => context === "value" ? option.label :
-        <CatalogOption option={option} offer={listed.has(option.value)} />}
-      noOptionsMessage={() => options.length ? "No matching public items." : "No public items available."}
-      selectProps={{
-        inputId: "catalog-search",
-        instanceId: "catalog-search",
-        value: options.find(option => option.value === value) || null,
-        filterOption: null,
-        menuIsOpen: missing ? false : undefined,
-        isClearable: true,
-        isLoading: loading,
-        openMenuOnFocus: true,
-        autoFocus: !!initialQuery,
-        maxMenuHeight: 260,
-        classNamePrefix: "catalog",
-        styles: {},
-        theme: theme => ({ ...theme, colors: { ...theme.colors, primary: "#186438", primary25: "#ecf7ef" } }),
-      }}
-    />
-    {missing && <div className={styles.suggestMissing}>
+  return <CatalogSearch offers={offers} path={path + "/catalog"} value={value}
+    onSelect={onSelect} query={query} setQuery={setQuery} autoFocus={!!initialQuery}
+    saving={saving} requestError={requestError} renderMissing={({ term, refresh }) =>
+    <div className={styles.suggestMissing}>
       <p role="status">{term ? "No public items match this name." : "No public items available."}</p>
       <div className={styles.actions}>
         {allowedCatalogTypes.map(type => <a key={type} target="_blank" rel="noopener noreferrer"
@@ -154,11 +70,10 @@ function CatalogPicker({ offers, path, value, onSelect, initialQuery = "", savin
         </a>)}
       </div>
       <p>Suggestions open in a new tab. Once the item is public, refresh the catalog to add it here.</p>
-      <button type="button" className={styles.secondary} onClick={() => setRetry(n => n + 1)}>Refresh catalog</button>
-    </div>}
-    {error && <p role="alert" className={styles.error}>{error} <button type="button"
-      onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
-  </div>;
+      <button type="button" className={styles.secondary} onClick={refresh}>Refresh catalog</button>
+    </div>
+    }
+  />;
 }
 
 function OfferForm({ offers, path, offer, saving, onSave, onCancel, catalogQuery }) {

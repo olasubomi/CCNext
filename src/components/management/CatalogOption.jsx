@@ -27,10 +27,18 @@ function Thumbnail({ image, title }) {
   </span>;
 }
 
-export default function CatalogOption({ option, offer }) {
+function Price({ option }) {
+  if (option.stores?.length) return option.stores.map(({ name, cents }, index) =>
+    <small key={index}>{name} · ${(cents / 100).toFixed(2)}</small>);
+  return <small>{option.catalogPrice ? "Catalog price $" + option.catalogPrice.toFixed(2) + " · " : ""}No store offer</small>;
+}
+
+export default function CatalogOption({ option, offer, grocery }) {
   return <span className={styles.catalogOption} aria-label={option.label}>
     <Thumbnail key={option.value} image={option.image} title={option.title} />
-    <span className={styles.optionName}>{option.title}<small>{option.type}</small></span>
+    <span className={styles.optionName}>{option.title}<small>{option.type}</small>
+      {grocery && <Price option={option} />}
+    </span>
     {offer && <small className={styles.listed}>In inventory</small>}
   </span>;
 }

@@ -176,3 +176,9 @@
 .inventoryPage > a { color: #186438; text-decoration: underline; }
 .inventoryPage select { max-width: 100%; min-height: 44px; }
 .section .page { padding: 0; }
+
+.groceryCatalog { margin-top: 0; min-width: 0; }
+.groceryCatalog :global(.catalog__control) { min-height: 51px; border-color: #49a86b; }
+.groceryCatalog .optionName { overflow-wrap: anywhere; }
+.groceryCatalog > div + div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.groceryCatalog > div + div p { flex-basis: 100%; }
