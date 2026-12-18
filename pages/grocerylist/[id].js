@@ -8,7 +8,8 @@ import { BsArrowRight } from "react-icons/bs";
 import Image from "next/image";
 import noteGif from "../../public/assets/icons/gif.gif";
 import { DropDownSelect } from "../../src/components/select/select";
-import { useEffect, useRef, useState } from "react";
+import CatalogSearch from "../../src/components/select/CatalogSearch";
+import { useEffect, useState } from "react";
 import { Modal } from "../../src/components/modal/popup-modal";
 import Footer from "../../src/components/Footer/Footer";
 import { IoMdCloseCircle } from "react-icons/io";
@@ -70,7 +71,7 @@ const GroceryPage = () => {
     }),
     // singleValue: (defaultStyles) => ({ ...defaultStyles, color: "#fff" }),
   };
-  const matches = useMediaQuery("(min-width: 920px)");
+  const matches = useMediaQuery("(min-width: 901px)");
   const [isShow, setIsShow] = useState(false);
   const [open, setOpen] = useState({
     isOpen: false,
@@ -86,7 +87,6 @@ const GroceryPage = () => {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [selectionReset, setSelectionReset] = useState(0);
-  const searchVersion = useRef(0);
   const [savingItem, setSavingItem] = useState(false);
   const [measurement_value, setMeasurementValue] = useState("");
   const [measurement_value_1, setMeasurementValue_1] = useState("");
@@ -116,7 +116,6 @@ const GroceryPage = () => {
     },
   ]);
 
-  const [item, setItems] = useState([]);
 
   const [itemsToAdd, setItemsToAdd] = useState({
     itemId: "",
@@ -171,8 +170,6 @@ const GroceryPage = () => {
   };
 
   function resetGroceryInput() {
-    searchVersion.current += 1;
-    setItems([]);
     setItemsToAdd({ itemId: "", quantity: "", measurement: "" });
     setValue("");
     setMeasurementValue("");
@@ -203,7 +200,13 @@ const GroceryPage = () => {
           },
         });
       } else {
-        const chosen = item.find(option => option.value === itemsToAdd.itemId)?.catalogItem;
+        const { data } = await axios.get("/items/item/" + encodeURIComponent(itemsToAdd.itemId));
+        const chosen = data.data.find(row => row._id === itemsToAdd.itemId &&
+          row.item_status?.at(-1)?.status?.toLowerCase() === "public");
+        if (chosen) {
+          delete chosen.user;
+          delete chosen.inventories;
+        }
         const measure = measurements.find(option => option.value === itemsToAdd.measurement)?.record;
         if (!chosen || !addItemToLocalGroceryList(Number(id), chosen, itemsToAdd.quantity, measure ?? null)) {
           throw new Error("The item was not saved locally.");
@@ -297,34 +300,6 @@ const GroceryPage = () => {
     }
   };
 
-  const getItem = async (name) => {
-    const version = ++searchVersion.current;
-    setValue(name);
-    setItemsToAdd(selection => ({ ...selection, itemId: "" }));
-    if (!name.trim()) { setItems([]); return; }
-    try {
-      const response = await axios.get("/items/filter/" + encodeURIComponent(name.trim()));
-      const options = response.data.data.map(element => ({
-        label: element.item_name,
-        value: element._id,
-        catalogItem: element,
-        image: element.itemImage0,
-        price: element.item_price ? "$" + element.item_price : "No Price",
-        store: element.store_available?.store_name || "No store",
-      }));
-      if (version === searchVersion.current) setItems(options);
-    } catch {
-      if (version === searchVersion.current) setItems([]);
-    }
-  };
-
-  function selectCatalogItem(option) {
-    if (!option) return;
-    searchVersion.current += 1;
-    setValue("");
-    setItemsToAdd(selection => ({ ...selection, itemId: option.value }));
-  }
-
   const deleteItemFromGrocery = async (id) => {
     try {
       await axios.patch(`/groceries/remove/${itemList._id}/${id}`);
@@ -382,6 +357,22 @@ const GroceryPage = () => {
       setMeasurementValue_1(measurement_value);
     }
   }, [measurement_value]);
+
+  const grocerySearch = (
+    <CatalogSearch grocery path="/items/catalog/grocery" saving={savingItem}
+      query={value} setQuery={setValue} value={itemsToAdd.itemId}
+      onSelect={itemId => setItemsToAdd(selection => ({ ...selection, itemId }))}
+      renderMissing={({ term }) => term ? (
+        <div>
+          <p role="status">No public items match this name.</p>
+          <button type="button" className={styles.btn} disabled={savingItem}
+            onClick={addJsonDataToGroceryList}>Add Item to List</button>
+          <button type="button" className={styles.btnOutline} disabled={savingItem}
+            onClick={() => isUserOnline ? setIsShow(true) : setShowLoginPrompt(true)}>Suggest Item</button>
+        </div>
+      ) : <p role="status">No public items available.</p>}
+    />
+  );
 
   return (
     <div className={styles.container1}>
@@ -485,104 +476,7 @@ const GroceryPage = () => {
 
           {matches ? (
             <div className={styles.grid}>
-              <DropDownSelect
-                key={"item-" + selectionReset}
-                onChange={getItem}
-                inputValue={value}
-                disabled={savingItem}
-                customStyles={customStyles}
-                noOptionsMessage={() => (
-                  <div className={styles.noOptions}>
-                    <p className={styles.no_item}>Item Not Found</p>
-                    <button
-                      onClick={addJsonDataToGroceryList}
-                      className={styles.btn3}
-                      disabled={savingItem}
-                    >
-                      Add Item to List
-                    </button>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        marginTop: "2rem",
-                      }}
-                    >
-                      <div className={styles.line}></div>
-                      <p className={styles.or}>OR</p>
-                      <div className={styles.line}></div>
-                    </div>
-                    <p className={styles.add}>Add Details to Suggested Item</p>
-                    <button
-                      className={styles.btnOutline}
-                      onClick={() => {
-                        if (isUserOnline) {
-                          setIsShow(true);
-                        } else {
-                          setShowLoginPrompt(true);
-                        }
-                      }}
-                    >
-                      Suggest Item
-                    </button>
-                  </div>
-                )}
-                options={item}
-                onSelect={selectCatalogItem}
-                placeholder="Search meals, products and ingredients"
-                formatOptionLabel={(e, { context }) =>
-                  context === "value" ? (
-                    <div>
-                      <p className={styles.labelName}>{e.label}</p>
-                    </div>
-                  ) : (
-                    <div className={styles.data}>
-                      <div className={styles.flex3}>
-                        {e.image ? (
-                          <Image
-                            src={e.image}
-                            width={40}
-                            objectPosition="center"
-                            objectFit="cover"
-                            height={40}
-                            borderRadius="4px"
-                            style={{ borderRadius: "4px" }}
-                          />
-                        ) : (
-                          <Image
-                            src="/assets/store_pics/no-image-meal.png"
-                            width={40}
-                            height={40}
-                            objectPosition="center"
-                            objectFit="cover"
-                            borderRadius="10px"
-                            style={{ borderRadius: "4px" }}
-                          />
-                        )}
-                        <p
-                          className={styles.labelName}
-                          style={{ marginLeft: "13px" }}
-                        >
-                          {e.label}
-                        </p>
-                      </div>
-                      <div className={styles.second}>
-                        <p className={styles.labelName}>{e.store}</p>
-                      </div>
-                      <div className={styles.third}>
-                        <p
-                          className={styles.labelName}
-                          style={{ textAlign: "center" }}
-                        >
-                          {" "}
-                          {e.price}
-                        </p>
-                      </div>
-                    </div>
-                  )
-                }
-              />
+              {grocerySearch}
               <input
                 placeholder="Quantity"
                 value={itemsToAdd.quantity}
@@ -622,17 +516,12 @@ const GroceryPage = () => {
             </div>
           ) : (
             <MobileInputs
-              key={selectionReset}
-              getItem={getItem}
+              grocerySearch={grocerySearch}
+              selectionReset={selectionReset}
               addItemToGrocery={addItemToGrocery}
-              setIsShow={() => isUserOnline ? setIsShow(true) : setShowLoginPrompt(true)}
-              searchValue={value}
-              selectCatalogItem={selectCatalogItem}
               itemsToAdd={itemsToAdd}
               setItemsToAdd={setItemsToAdd}
-              item={item}
               measurements={measurements}
-              addJsonDataToGroceryList={addJsonDataToGroceryList}
               savingItem={savingItem}
             />
           )}
@@ -962,7 +851,6 @@ const GroceryPage = () => {
           value={value}
           refetch={() => getList()}
           listName={itemList.listName}
-          addJsonDataToGroceryList={addJsonDataToGroceryList}
           isShow={isShow}
           setIsShow={setIsShow}
         />
