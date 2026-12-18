@@ -25,6 +25,7 @@ jobs:
             const url = new URL(endpoint);
             if (cursor) url.searchParams.set("after", cursor);
             const res = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(30000)});
+            console.log("::notice::Catalog HTTP " + res.status);
             assert.equal(res.status, 200);
             const {items, next} = await res.json();
             for (const row of items) {
@@ -36,9 +37,11 @@ jobs:
             cursor = next;
             assert(++pages <= 50);
           } while (cursor);
+          console.log("::notice::Catalog choices "+ count + " salt " + !!salt + " pepper " + !!pepper);
           assert(salt && pepper);
           assert(/^[0-9a-f]{24}$/i.test(salt.id));
           const detail = await fetch("https://chopchowserver2.onrender.com/api/items/item/" + salt.id);
+          console.log("::notice::Detail HTTP " + detail.status);
           assert(detail.ok);
           assert((await detail.json()).data.some(row => row._id === salt.id && row.item_status.at(-1).status.toLowerCase() === "public"));
           console.log('::notice title=Grocery catalog::Salt and red bell pepper found, guest detail confirmed, '+count+' choices across '+pages+' pages.');
