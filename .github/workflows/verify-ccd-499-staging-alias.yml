@@ -15,34 +15,77 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     steps:
-      - name: Read public staging catalog
+      - name: Identify the exact pull request preview
+        env:
+          STAGING_VERIFY_GITHUB_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const endpoint = 'https://chopchowserver2.onrender.com/api/items/catalog/grocery';
-          let cursor, count = 0, pages = 0, pepper, salt;
-          do {
-            const url = new URL(endpoint);
-            if (cursor) url.searchParams.set("after", cursor);
-            const res = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(30000)});
-            console.log("::notice::Catalog HTTP " + res.status);
-            assert.equal(res.status, 200);
-            const {items, next} = await res.json();
-            for (const row of items) {
-              assert(Object.keys(row).every(k => ['id','name','type','image','catalogPrice','stores'].includes(k)));
-              if (/^salt$/i.test(row.name.trim())) salt = row;
-              if (/red bell pepper/i.test(row.name)) pepper = row;
+          import { setTimeout as wait } from 'node:timers/promises';
+
+          const expectedCommit = 'f687184938fd2b63fa63f9223fa8082a9d743f69';
+          const api = 'https://api.github.com/repos/olasubomi/CCNext/';
+          const staging = new URL('https://staging.chopchow.app/login');
+
+          async function read(url, headers) {
+            return fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+          }
+
+          async function readGitHub(path) {
+            const target = new URL(path, api);
+            assert.ok(target.href.startsWith(api), 'Unexpected deployment metadata destination.');
+            const token = process.env.STAGING_VERIFY_GITHUB_TOKEN;
+            assert.ok(token, 'The read-only GitHub Actions token is unavailable.');
+            const response = await read(target, { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' });
+            assert.ok(response.ok, 'GitHub metadata HTTP ' + response.status + '.');
+            return response.json();
+          }
+
+          async function readyDeployment() {
+            const deployments = await readGitHub('deployments?sha=' + expectedCommit);
+            const deployment = deployments.find(entry =>
+              entry.sha === expectedCommit && entry.environment === 'Preview – cc-next-dev'
+            );
+            if (!deployment) return null;
+            const [latest] = await readGitHub('deployments/' + deployment.id + '/statuses');
+            if (latest?.state !== 'success') return null;
+
+            const origin = new URL(latest.environment_url);
+            assert.ok(
+              origin.protocol === 'https:' && !origin.port && !origin.username && !origin.password &&
+              /^cc-next-(?:dev-)?[a-z0-9]+-olasubomis-projects-078efd3e\.vercel\.app$/.test(origin.hostname),
+              'The exact deployment has no recognized immutable cc-next-dev origin.'
+            );
+            return { id: deployment.id, login: new URL('/login', origin) };
+          }
+
+          async function buildId(url, label) {
+            const response = await read(url);
+            assert.equal(response.status, 200, label + ' must serve /login directly without sign-in or a redirect.');
+            const html = await response.text();
+            const nextData = html.match(/<script id="__NEXT_DATA__" type="application\/json">([^<]+)<\/script>/);
+            assert.ok(nextData, label + ' did not return Next.js page data.');
+            const { buildId, page } = JSON.parse(nextData[1]);
+            assert.ok(page === '/login' && typeof buildId === 'string' && /^[A-Za-z0-9_-]+$/.test(buildId),
+              label + ' did not return a valid login build ID.');
+            return buildId;
+          }
+
+          async function verify() {
+            let deployment;
+            for (let attempt = 0; attempt < 175 && !deployment; attempt++) {
+              if (attempt) await wait(5_000);
+              deployment = await readyDeployment();
             }
-            count += items.length;
-            cursor = next;
-            assert(++pages <= 50);
-          } while (cursor);
-          console.log("::notice::Catalog choices "+ count + " salt " + !!salt + " pepper " + !!pepper);
-          assert(salt && pepper);
-          assert(/^[0-9a-f]{24}$/i.test(salt.id));
-          const detail = await fetch("https://chopchowserver2.onrender.com/api/items/item/" + salt.id);
-          console.log("::notice::Detail HTTP " + detail.status);
-          assert(detail.ok);
-          assert((await detail.json()).data.some(row => row._id === salt.id && row.item_status.at(-1).status.toLowerCase() === "public"));
-          console.log('::notice title=Grocery catalog::Salt and red bell pepper found, guest detail confirmed, '+count+' choices across '+pages+' pages.');
+            assert.ok(deployment, 'GitHub has not reported a successful cc-next-dev deployment for the exact staging commit.');
+            await buildId(deployment.login, 'Preview');
+            const {appendFileSync} = await import("node:fs");
+            appendFileSync(process.env.GITHUB_ENV, "GROCERY_BASE=" + deployment.login.origin + "\n");
+          }
+          await verify();
           NODE
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install playwright==1.56.0
+      - run: python qa/grocery_catalog.py
