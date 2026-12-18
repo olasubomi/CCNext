@@ -42,7 +42,7 @@ export default function GroceryCartSelection({ rows, onAdded }) {
       .then(({ data }) => {
         if (!Array.isArray(data)) throw new Error("Invalid offer response");
         const eligible = data.filter(offer => typeof offer?.region === "string" && offer.region.length <= 64 && /^[A-Z0-9]+(?:_[A-Z0-9]+)*$/.test(offer.region) &&
-          (offer.pickup_enabled === true || offer.delivery_enabled === true));
+          (offer.pickup_enabled === true || offer.delivery_enabled === true || offer.shipping_enabled === true));
         setLookup({ key: lookupKey, offers: eligible });
       })
       .catch(() => {
@@ -105,6 +105,7 @@ export default function GroceryCartSelection({ rows, onAdded }) {
               <option value="">Choose a supplier</option>
               {offers.map(offer => <option key={offer.store} value={offer.store}>
                 {offer.store_name} · {regionLabel(offer.region)} · {offerPrice.format(offer.unit_price_cents / 100)} each
+                {offer.shipping_enabled && !offer.pickup_enabled && !offer.delivery_enabled ? " · Shipping only" : ""}
               </option>)}
             </select>
           </label>

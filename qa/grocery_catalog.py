@@ -17,7 +17,7 @@ def exercise(browser, width, signed):
     page = browser.new_page(viewport=dict(width=width, height=880))
     page.set_default_timeout(10000)
     grocery = dict(_id=1, listName="Demo", groceryItems=[])
-    reads, writes, errors = [], [], []
+    reads, writes, errors, cart = [], [], [], []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     def intercept(route):
@@ -39,6 +39,18 @@ def exercise(browser, width, signed):
                     stores=[dict(name="Market", cents=245)])], next="second"))
         elif "/items/filter/" in path:
             reads.append("legacy")
+        elif path.endswith("/order/checkout/options"):
+            assert req.post_data_json == {"items": ["salt"]}
+            data = [dict(item="salt", item_name="Salt", region="DURHAM_NC", store="market",
+                         store_name="Market", shipping_enabled=True, unit_price_cents=245),
+                    dict(item="salt", item_name="Salt", region="DURHAM_NC", store="closed",
+                         store_name="Unavailable", shipping_enabled=False, unit_price_cents=100)]
+        elif path.endswith("/cart/cart/"):
+            data = dict(data=dict(data=cart))
+        elif path.endswith("/cart/addMultipleItemsToCart"):
+            row, = req.post_data_json["items"]
+            assert (row["item"], row["storeId"], row["quantity"], row["item_price"]) == ("salt", "market", 2, 2.45)
+            cart.append(dict(row, _id="line", store=dict(_id="market", store_name="Market"), quantity_of_item=2))
         elif path.endswith("/items/item/salt"):
             data = dict(data=[salt])
         elif path.endswith("/measurement/1"):
@@ -57,9 +69,9 @@ def exercise(browser, width, signed):
     page.route("**/*", intercept)
     page.add_init_script("localStorage.setItem('grocery-list', JSON.stringify(" + json.dumps([grocery]) + "))")
     if signed:
-        page.add_init_script("""localStorage.user=JSON.stringify({_id:'test', first_name:'Test'});
+        page.add_init_script("""localStorage.user=JSON.stringify({_id:'aaaaaaaaaaaaaaaaaaaaaaaa', first_name:'Test'});
             localStorage.setItem('x-auth-token','fixture');""")
-    page.goto(base + "/grocerylist/1", wait_until="domcontentloaded")
+    page.goto(base + "/grocerylist/1", wait_until="domcontentloaded", timeout=60000)
     search = page.locator("#catalog-search")
     search.click()
     search.press_sequentially("red bell peppers")
@@ -96,6 +108,20 @@ def exercise(browser, width, signed):
     else:
         saved = page.evaluate("JSON.parse(localStorage['grocery-list'])[0].groceryItems")
         assert saved == [dict(item=salt, quantity="2", measurement=measure)]
+    page.get_by_label("Select Salt", exact=True).check()
+    page.get_by_text("Add Selection to Cart", exact=True).click()
+    picker = page.locator("fieldset select")
+    expect(picker.locator("option")).to_have_count(2)
+    expect(picker).to_contain_text("Shipping only")
+    picker.select_option("market")
+    page.get_by_text("Add 1 offer to cart", exact=True).click()
+    expect(picker).to_have_count(0)
+    if signed:
+        assert len(cart) == 1
+    else:
+        page.wait_for_function("JSON.parse(localStorage.getItem('chopchow-cart-drafts'))?.guest?.length === 1")
+        line = page.evaluate("JSON.parse(localStorage.getItem('chopchow-cart-drafts')).guest[0]")
+        assert (line["itemId"], line["storeId"], line["amount"], line["price"]) == ("salt", "market", 2, 2.45)
     assert initial == reads, reads
     assert not errors, errors
     page.close()
