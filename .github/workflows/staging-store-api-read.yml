@@ -13,12 +13,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Verify staging QA access
+      - run: npm install --ignore-scripts --no-save playwright-core@1.56.1
+      - name: Verify staging pickup cart
         env:
           CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
           CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
-          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
-          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
           const origin = 'https://chopchowserver2.onrender.com';
@@ -43,15 +42,63 @@ jobs:
             const store = '67379db2f44b473816807273';
             return {headers, store, id:data.user._id};
           }
-          for (const role of ["customer","supplier"]) {
-            const user = await check(role);
-            console.log("::notice::"+role+" "+(user?.id ? "verified" : user));
-            if (!user?.id) { process.exitCode=1; continue; }
-            if (role==="supplier") {
-              const r=await send("/api/stores/"+user.store+"/inventory-v2",{headers:user.headers});
-              console.log("::notice::inventory HTTP "+r.status);
-              const o=await send("/api/order/supplier-orders",{headers:user.headers});
-              console.log("::notice::fulfillment "+(o.ok ? (await o.json()).assigned : o.status));
+          const { chromium } = await import('playwright-core');
+          const customer=await check("customer");
+          if (!customer.id) throw Error("QA customer unavailable");
+          const {headers,store}=customer;
+          const item="6581f9db53cfe085babeb927";
+          const post=async(path,body)=>{
+            const r=await send("/api/"+path,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(body)});
+            if(!r.ok) throw Error(path+" HTTP "+r.status);
+            return r.json();
+          };
+          async function rows() {
+            const {data}=await post("cart/cart",{});
+            if(data.message==="Cart is empty")return [];
+            return data.data.filter(r=>r?.item===item && r.store?.[0]?._id===store);
+          }
+          if((await rows()).length) throw Error("Existing pan line left untouched");
+          const quote=await post("order/checkout/quote",{region:"SAN_DIEGO_CA",method:"PICKUP",items:[{item,store,quantity:1}]});
+          if(quote.total_cents!==5500||quote.tax_cents!==500||quote.item_subtotal_cents!==5000||quote.suppliers[0].store!==store)throw Error("Unexpected quote");
+          console.log("::notice::Pickup confirmed USD 50 + 5 tax. No payment or order creation.");
+          const line={item,storeId:store,quantity:1,item_price:55,item_type:"Utensil"};
+          let id,browser;
+          try {
+            await post("cart/addtocart",line);
+            const [saved]=await rows();
+            id=saved?._id;
+            if(!id||saved.item_price!=="50"||saved.quantity_of_item!==1)throw Error("Single add verification failed");
+            await post("cart/addMultipleItemsToCart",{items:[line]});
+            const result=await rows();
+            if(result.length!==1||result[0]._id!==id||result[0].quantity_of_item!==2||result[0].item_price!=="50")throw Error("Bulk readback failed");
+            console.log("::notice::Single and bulk additions saved at V2 price");
+            browser=await chromium.launch({channel:"chrome",headless:true});
+            const page=await browser.newPage();
+            await page.route("**/*",route=>{
+              const url=new URL(route.request().url());
+              return ["https://staging.chopchow.app",origin].includes(url.origin)?route.continue():route.abort();
+            });
+            await page.addInitScript(({token,id})=>{
+              if(location.origin!=="https://staging.chopchow.app")return;
+              localStorage.setItem("x-auth-token",token);
+              localStorage.setItem("in",String(Date.now()));
+              localStorage.setItem("user",JSON.stringify({_id:id,isVerified:true,user_type:["customer"]}));
+            },{token:headers.Authorization.slice(7),id:customer.id});
+            for(const initial of [true,false]){
+              if(initial)await page.goto("https://staging.chopchow.app/cart",{waitUntil:"domcontentloaded"});
+              else await page.reload({waitUntil:"domcontentloaded"});
+              await page.getByText(/13 inch Cast Iron Pan/i).first().waitFor({timeout:18000});
+              await page.getByText(/Chop Chow Market US/i).first().waitFor({timeout:10000});
+              console.log("::notice::Cart product and store visible "+(initial?"on load":"after reload"));
+            }
+          } finally {
+            if(browser)await browser.close().catch(()=>{});
+            if(id){
+              const [r]=await rows();
+              if(r?._id!==id||![1,2].includes(r.quantity_of_item))throw Error("Cart changed, review cleanup");
+              await post("cart/deletefromcart",{item:id,storeId:store});
+              if((await rows()).length)throw Error("Cart cleanup incomplete");
+              console.log("::notice::Temporary pan cart line removed");
             }
           }
           JS
