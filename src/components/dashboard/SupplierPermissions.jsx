@@ -86,15 +86,18 @@ export default function SupplierPermissions({ store, onClose }) {
             </option>)}
           </select>
         </label>
-        {!draft.eligible && <p>This account can only have existing access removed.</p>}
+        {draft.inherited && <p>Verified store owners automatically manage inventory and fulfill orders for this store.</p>}
+        {draft.inactive && <p>These saved permissions are inactive. Clear them before restoring staff access.</p>}
+        {!draft.inactive && !draft.inherited && !draft.eligible && <p>This account can only have existing access removed.</p>}
         {capabilities.map(([key, title, detail]) => (
           <label key={key} className={styles.choice}>
-            <input type="checkbox" checked={draft[key]} disabled={saving || !!error || (!draft.eligible && !original[key])}
+            <input type="checkbox" checked={draft[key]} disabled={saving || !!error || draft.inherited || (!draft.eligible && !original[key])}
               onChange={event => { setDraft({ ...draft, [key]: event.target.checked }); setSaved(""); }} />
             <span><strong>{title}</strong><small>{detail}</small></span>
           </label>
         ))}
         <p>Changes apply only to this store. Ownership, staff, supplier leads and shipping settings stay unchanged.</p>
+        {!draft.inherited && <>
         <label>Reason for change
           <textarea required maxLength={240} rows={2} value={reason} disabled={saving || !!error}
             onChange={event => setReason(event.target.value)} />
@@ -102,6 +105,7 @@ export default function SupplierPermissions({ store, onClose }) {
         <button className={styles.primary} disabled={saving || !!error || !changed || !reason.trim()}>
           {saving ? "Saving…" : "Save permissions"}
         </button>
+        </>}
         {saved && <strong role="status">{saved}</strong>}
       </form>}
     </dialog>
