@@ -1,0 +1,57 @@
+name: CCD-464 Staging pickup QA
+
+on:
+  push:
+    branches: [qa/ccd464-checkout]
+    paths: ['.github/workflows/staging-store-api-read.yml']
+
+permissions: {}
+
+jobs:
+  scope:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd464-checkout'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Verify staging QA access
+        env:
+          CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const origin = 'https://chopchowserver2.onrender.com';
+          async function send(path, init = {}) {
+            return fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(45_000) });
+          }
+          async function check(role) {
+            const email = process.env[role.toUpperCase() + '_EMAIL'];
+            const password = process.env[role.toUpperCase() + '_PASSWORD'];
+            if (!email || !password) return 'Missing secrets';
+            const signIn = await send('/api/user/signin', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password }),
+            });
+            if (signIn.status === 401) return 'Invalid credentials';
+            if (!signIn.ok) return 'Sign-in HTTP ' + signIn.status;
+            const { data } = await signIn.json();
+            if (data?.isVerified === false) return 'Unverified account';
+            if (data?.isVerified !== true || typeof data.token !== 'string' ||
+              typeof data.user?._id !== 'string' || !/^[a-f0-9]{24}$/i.test(data.user._id)) return 'Unexpected sign-in response';
+            const headers = { Authorization: 'Bearer ' + data.token, Accept: 'application/json' };
+            const store = '67379db2f44b473816807273';
+            return {headers, store, id:data.user._id};
+          }
+          for (const role of ["customer","supplier"]) {
+            const user = await check(role);
+            console.log("::notice::"+role+" "+(user?.id ? "verified" : user));
+            if (!user?.id) { process.exitCode=1; continue; }
+            if (role==="supplier") {
+              const r=await send("/api/stores/"+user.store+"/inventory-v2",{headers:user.headers});
+              console.log("::notice::inventory HTTP "+r.status);
+              const o=await send("/api/order/supplier-orders",{headers:user.headers});
+              console.log("::notice::fulfillment "+(o.ok ? (await o.json()).assigned : o.status));
+            }
+          }
+          JS
