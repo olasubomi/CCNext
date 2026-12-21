@@ -1,3 +1,4 @@
+import Link from "next/link";
 import PickupRefunds from "../src/components/dashboard/PickupRefunds";
 import { useRouter } from 'next/router'
 import { useEffect, useState } from 'react';
@@ -62,6 +63,7 @@ const Admin = (props) => {
         </div>
         <div className={styles.empty}></div>
         <div className={styles.center}>
+            <Link href="/admin/payments">Review payments and refunds →</Link>
             <PickupRefunds />
             <div className={styles.overview_con}>
                 <h3>Overview</h3>
