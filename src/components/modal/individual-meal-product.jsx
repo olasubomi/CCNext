@@ -1,3 +1,4 @@
+import MarketplaceCartButton from "../public-market/MarketplaceCartButton";
 import styles from "../../components/public-market/stores.module.css";
 import modalStyles from "./modal.module.css";
 import { GrStar } from "react-icons/gr";
@@ -9,7 +10,6 @@ import { Modal } from "../modal/popup-modal";
 import { useRouter } from "next/router";
 import { BsCurrencyDollar } from "react-icons/bs";
 import { BsArrowLeftCircleFill, BsArrowRightCircleFill } from "react-icons/bs";
-import { addToCart } from "../../actions";
 import { useDispatch } from "react-redux";
 import { useEffect, useRef } from "react";
 import { toast } from "react-toastify";
@@ -29,7 +29,6 @@ export const IndividualModal = ({
   setQuantity,
   quantity,
   selectedItem,
-  addToCart,
   serve,
   setServe,
   selectedItemId,
@@ -373,12 +372,7 @@ export const IndividualModal = ({
               >
                 Add to Grocery List
               </button>
-              <button
-                className={styles.btn}
-                onClick={() => addToCart(selectedItem, quantity)}
-              >
-                Add to Cart
-              </button>
+              <MarketplaceCartButton className={styles.btn} item={selectedItem} quantity={quantity} onAdded={() => setOpenModal(false)} />
             </div>
           </div>
         </div>
@@ -450,7 +444,6 @@ export const ProductModal = ({
   setItemAdd,
   setQuantity,
   quantity,
-  addToCart,
 }) => {
   const dropdownRef = useRef();
 
@@ -609,12 +602,7 @@ export const ProductModal = ({
               >
                 Add to Grocery List
               </button>
-              <button
-                className={styles.btn}
-                onClick={() => addToCart(selectedItem, quantity)}
-              >
-                Add to Cart
-              </button>
+              <MarketplaceCartButton className={styles.btn} item={selectedItem} quantity={quantity} onAdded={() => setOpenModal(false)} />
             </div>
           </div>
         </div>
@@ -685,7 +673,6 @@ export const UtensilModal = ({
   setItemAdd,
   setQuantity,
   quantity,
-  addToCart,
 }) => {
   const dropdownRef = useRef();
 
@@ -922,12 +909,7 @@ export const UtensilModal = ({
                 >
                   Add to Grocery List
                 </button>
-                <button
-                  className={styles.btn}
-                  onClick={() => addToCart(selectedItem, quantity)}
-                >
-                  Add to Cart
-                </button>
+                <MarketplaceCartButton className={styles.btn} item={selectedItem} quantity={quantity} onAdded={() => setOpenModal(false)} />
               </div>
             </div>
           </div>

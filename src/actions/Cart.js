@@ -94,12 +94,12 @@ function addCartProducts(products, batch) {
   return async dispatch => {
     if (!products.length) return noAdds;
     const customer = cartCustomer();
-    if (batch && cartReviewRequired(customer)) return { confirmed: [], uncertain: true };
+    if (cartReviewRequired(customer)) return { confirmed: [], uncertain: true };
     let submitted = false;
     try {
       const added = await queueChange(async () => {
         requireSameCustomer(customer);
-        if (batch && cartReviewRequired(customer)) return { confirmed: [], uncertain: true };
+        if (cartReviewRequired(customer)) return { confirmed: [], uncertain: true };
         const lines = products.map(storedLine);
         if (customer === null || (!batch && isDraftCartLine(products[0].lineId))) {
           putCartDraftLines(customer, addDraftCartLines(cartDraftLines(customer), lines));
@@ -126,7 +126,7 @@ function addCartProducts(products, batch) {
           ...result,
           uncertain: result.uncertain || (interrupted && result.confirmed.length < lines.length),
         };
-        if (batch && outcome.uncertain) setCartReviewRequired(customer, true);
+        if (outcome.uncertain) setCartReviewRequired(customer, true);
         return outcome;
       });
       if (added.confirmed.length === products.length) toast.success(batch ? "Items added successfully" : "Item added successfully");
@@ -135,7 +135,7 @@ function addCartProducts(products, batch) {
       else toast.error("Could not confirm the cart update. Review your cart before trying again.");
       return added;
     } catch {
-      if (batch && submitted) setCartReviewRequired(customer, true);
+      if (submitted) setCartReviewRequired(customer, true);
       toast.error("Could not confirm the cart update. Review your cart before trying again.");
       return { confirmed: [], uncertain: submitted };
     }

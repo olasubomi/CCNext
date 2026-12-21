@@ -1,0 +1,22 @@
+.panel {
+  width: min(28rem, 92vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 12px;
+  background: white;
+  color: #232323;
+  text-align: left;
+  overflow: auto;
+  white-space: normal;
+}
+.panel::backdrop { background: rgb(0 0 0 / 48%); }
+.panel header, .quantity { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.panel h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.panel header button { background: white; color: #333; padding: .5rem; border: 0; text-decoration: underline; }
+.quantity { margin-top: 1rem; }
+.quantity input { width: 6rem; padding: .5rem; border: 1px solid #aaa; border-radius: 4px; }
+.panel fieldset { width: 100%; box-sizing: border-box; }
+.panel fieldset button { width: 100%; margin: 0; color: #fff; background: #25743b; border: none; }
+.panel button:focus-visible { outline: 2px solid #333; outline-offset: 2px; }

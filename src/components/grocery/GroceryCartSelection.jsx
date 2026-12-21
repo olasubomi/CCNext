@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import Link from "next/link";
-import { addMultipleItemsToCart } from "../../actions/Cart";
+import { addMultipleItemsToCart, addToCart } from "../../actions/Cart";
 import api from "../../util/Api";
 import { cartReviewRequired } from "../../util/cartStorage";
 import styles from "./grocery.module.css";
@@ -21,7 +21,7 @@ function quantityFor(row) {
   return row.quantity == null || row.quantity === "" ? 1 : Number(row.quantity);
 }
 
-export default function GroceryCartSelection({ rows, onAdded }) {
+export default function GroceryCartSelection({ rows, onAdded, single = false, onSaving }) {
   const dispatch = useDispatch();
   const [choices, setChoices] = useState({});
   const [lookup, setLookup] = useState(null);
@@ -76,18 +76,20 @@ export default function GroceryCartSelection({ rows, onAdded }) {
   async function addOffers() {
     if (adding || reviewRequired || !selected.length) return;
     setAdding(true);
+    onSaving?.(true);
     try {
-      const result = await dispatch(addMultipleItemsToCart(selected.map(line => line.product)));
+      const result = await dispatch(single ? addToCart(selected[0].product) : addMultipleItemsToCart(selected.map(line => line.product)));
       if (result.confirmed.length) onAdded(result.confirmed.map(index => selected[index].id));
       if (result.uncertain) setReviewRequired(true);
     } finally {
       setAdding(false);
+      onSaving?.(false);
     }
   }
 
   return (
     <fieldset className={styles.groceryOffers} disabled={adding}>
-      <legend>Choose suppliers</legend>
+      <legend>{single ? "Choose a supplier" : "Choose suppliers"}</legend>
       {!current && <p role="status">Checking supplier offers…</p>}
       {current?.error && <p role="alert">Could not load offers. <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
       {current?.offers && rows.map(row => {
@@ -113,7 +115,7 @@ export default function GroceryCartSelection({ rows, onAdded }) {
       })}
       {reviewRequired && <p role="alert">Some additions could not be verified. <Link href="/cart">Review your cart</Link> before adding more.</p>}
       <button type="button" className={styles.cartbtn1} disabled={!selected.length || reviewRequired} onClick={addOffers}>
-        {adding ? "Saving to cart…" : `Add ${selected.length || "selected"} ${selected.length === 1 ? "offer" : "offers"} to cart`}
+        {adding ? "Saving to cart…" : single ? "Add to cart" : `Add ${selected.length || "selected"} ${selected.length === 1 ? "offer" : "offers"} to cart`}
       </button>
     </fieldset>
   );

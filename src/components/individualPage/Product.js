@@ -1,3 +1,4 @@
+import MarketplaceCartButton from "../public-market/MarketplaceCartButton";
 import React, { useEffect, useState } from "react";
 import styles from "./product.module.css";
 import { FaReddit } from "react-icons/fa";
@@ -20,10 +21,7 @@ import {
   RedditShareButton,
 } from "react-share";
 import { useSearchParams } from "next/navigation";
-import { addToCart } from "../../actions";
-import { useDispatch } from "react-redux";
-import { toast } from "react-toastify";
-import { canItemBeAddedToCart } from "../../util/canAddToCart";
+
 
 function Product(props) {
   const [formatted_ingredients, set_formatted_ingredients] = useState([""]);
@@ -40,7 +38,7 @@ function Product(props) {
   //         <p>{elem}</p>
   //     </div>
   // )), 'hellooo')
-  const dispatch = useDispatch();
+
   useEffect(() => {
     console.log("props", props.product);
     if (props.product.formatted_ingredients) {
@@ -49,37 +47,7 @@ function Product(props) {
   }, [props.product.formatted_ingredients]);
   console.log(props.product.item_images, "image");
 
-  const addItemToCart = (item, qty) => {
-    const user = JSON.parse(localStorage.getItem("user"));
-    const canAddToCart = canItemBeAddedToCart(item);
 
-    if (qty == 0) {
-      toast.error("Pls add a quantity");
-    } else {
-      if (canAddToCart) {
-        const payload = {
-          userId: user && user._id ? user._id : "",
-          storeId: "",
-          store_name: "",
-          itemId: item._id,
-          quantity: qty,
-          item_price: item.item_price,
-          currency: "$",
-          item_image: item.itemImage0,
-          itemName: item.item_name,
-          item_type: item.item_type ? item.item_type : "Product",
-        };
-        try {
-          dispatch(addToCart(payload));
-          setOpenList(false);
-          setShow(false);
-          setOpenModal(false);
-        } catch (error) {
-          console.log(error);
-        }
-      }
-    }
-  };
 
   return (
     <>
@@ -188,7 +156,7 @@ function Product(props) {
             </div>
             {props.product.item_available && (
               <div className={styles.product_section_2_price}>
-                <h3>Price</h3>
+                <h3>Catalog price</h3>
                 <p>
                   ${props.product.item_price}
                   <span>/piece</span>
@@ -244,15 +212,9 @@ function Product(props) {
                         </InstagramShareButton> */}
           </div>
 
-          {props.product.publicly_available === "Public" && (
+          {(props.product.item_status?.at(-1)?.status ?? props.product.publicly_available)?.toLowerCase() === "public" && (
             <div className={styles.btnGroup}>
-              <div className={styles.btnoutline}>Add to Grocery List</div>
-              <div
-                className={styles.btnfill}
-                onClick={() => addItemToCart(props.product, 1)}
-              >
-                Add to Cart
-              </div>
+              <MarketplaceCartButton className={styles.btnfill} item={props.product} />
             </div>
           )}
         </div>

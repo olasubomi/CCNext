@@ -1,3 +1,4 @@
+import MarketplaceCartButton from "../public-market/MarketplaceCartButton";
 import styles from "./meal-modal.module.css";
 import { GrStar } from "react-icons/gr";
 import { AiOutlineClose } from "react-icons/ai";
@@ -9,7 +10,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import { Modal } from "../modal/popup-modal";
-import { addToCart } from "../../actions";
 import { useEffect, useRef } from "react";
 
 export const Mealmodal = ({
@@ -27,7 +27,6 @@ export const Mealmodal = ({
   setQuantity,
   quantity,
   selectedItem,
-  addToCart,
   serve,
   setServe,
   selectedItemId,
@@ -390,12 +389,7 @@ export const Mealmodal = ({
               >
                 Add to Grocery List
               </button>
-              <button
-                className={styles.btn}
-                onClick={() => addToCart(selectedItem, quantity)}
-              >
-                Add to Cart
-              </button>
+              <MarketplaceCartButton className={styles.btn} item={selectedItem} quantity={quantity} onAdded={() => setOpenModal(false)} />
             </div>
           </div>
 
