@@ -1,0 +1,32 @@
+name: CCD-484 One meal cancellation
+on:
+  push:
+    branches: [qa/ccd484-one-meal]
+    paths: ['.github/workflows/ccd484-one-meal.yml']
+permissions:
+  contents: read
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+jobs:
+  pickup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix qa --ignore-scripts --no-save --package-lock=false playwright@1.56.1
+      - run: qa/node_modules/.bin/playwright install chromium
+      - name: One test payment for one pickup
+        env:
+          ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
+          CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+        run: node qa/one-meal.cjs
