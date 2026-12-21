@@ -1,3 +1,4 @@
+import PickupRefunds from "../src/components/dashboard/PickupRefunds";
 import { useRouter } from 'next/router'
 import { useEffect, useState } from 'react';
 import styles from '../src/components/dashboard/dashboard.module.css'
@@ -61,6 +62,7 @@ const Admin = (props) => {
         </div>
         <div className={styles.empty}></div>
         <div className={styles.center}>
+            <PickupRefunds />
             <div className={styles.overview_con}>
                 <h3>Overview</h3>
                 <div className={styles.overview}>

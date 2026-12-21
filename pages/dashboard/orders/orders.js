@@ -13,6 +13,8 @@ const statusLabel = {
   ACCEPTED: "Accepted",
   READY: "Ready for pickup",
   SHIPPED: "Shipped",
+  REFUND_PENDING: "Refund pending",
+  REFUNDED: "Refunded",
   FULFILLED: "Picked up"
 };
 const nextAction = {
@@ -44,6 +46,7 @@ function Shipment({ order, pending, advance }) {
 }
 
 function Orders() {
+  const [refunds, setRefunds] = useState(false);
   const [orders, setOrders] = useState([]);
   const [assigned, setAssigned] = useState(null);
   const [next, setNext] = useState(null);
@@ -79,6 +82,7 @@ function Orders() {
       if (sequence.current !== request) return;
       setSignedOut(false);
       setAssigned(data.assigned);
+      setRefunds(data.pickup_refunds_enabled === true);
       setOrders(current => before ? current.concat(data.orders) : data.orders);
       setNext(data.next);
     } catch (err) {
@@ -106,7 +110,9 @@ function Orders() {
     setPending(order.id);
     setError("");
     try {
-      const { data } = await api.patch(path + "/" + order.id, { status: target, tracking });
+      const { data } = target === "CANCEL"
+        ? await api.post(path + "/" + order.id + "/cancel")
+        : await api.patch(path + "/" + order.id, { status: target, tracking });
       if (sequence.current === request) {
         setOrders(current => current.map(row => row.id === data.id
           ? { ...row, status: data.status, tracking: data.tracking, ship_to: undefined } : row));
@@ -152,6 +158,10 @@ function Orders() {
           {action && <button className={styles.primary} disabled={!!pending} onClick={() => advance(order, action.status)}>
             {pending === order.id ? "Saving…" : action.label}
           </button>}
+          {refunds && order.method === "PICKUP" && order.status === "AWAITING_ACCEPTANCE" &&
+            <button className={styles.secondary} disabled={!!pending} onClick={() => {
+              if (window.confirm("Reject this pickup and request a refund for the full supplier order?")) advance(order, "CANCEL");
+            }}>Unable to fulfill</button>}
         </article>;
       })}
     </div>
