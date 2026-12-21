@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --prefix qa --ignore-scripts --no-save --package-lock=false playwright@1.56.1
-      - name: Signed cart buttons only
+      - name: Signed meal buttons after stock validation fix
         env:
           CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
           CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
