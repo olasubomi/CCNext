@@ -15,6 +15,7 @@ jobs:
     steps:
       - name: Verify owner flags read-only
         env:
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
           ADMIN_EMAIL: ${{ secrets.QA_ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.QA_ADMIN_PASSWORD }}
         run: |
@@ -49,4 +50,9 @@ jobs:
           const owner=policy.accounts.find(row=>row.owner);
           if(!owner?.inherited||!owner.inventory||!owner.fulfillment||owner.eligible)throw Error("Unexpected owner permissions");
           console.log("::notice::Verified automatic owner inventory and fulfillment, read-only in admin");
+          const normalize = value => value?.trim().toLowerCase();
+          const configured = normalize(process.env.SUPPLIER_EMAIL);
+          const expected = normalize(owner.email);
+          if (!configured || !expected) throw Error("Owner comparison unavailable");
+          console.log("::notice::Supplier QA identity "+(configured===expected?"matches":"differs from")+" pilot owner");
           JS
