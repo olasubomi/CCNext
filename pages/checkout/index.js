@@ -39,7 +39,7 @@ function attemptKey(hash) {
   if (!key) { key = crypto.randomUUID(); localStorage.setItem(slot, key); }
   return { slot, key };
 }
-function Summary({ quote }) {
+function Summary({ quote, cancel, busy }) {
   const shipped = quote.fulfillment?.method === "SHIPPING";
   return <section className={styles.summary} aria-label="Receipt">
     <h2>{quote.status === "PAYMENT_VERIFIED" ? "Payment receipt" : "Order summary"}</h2>
@@ -59,6 +59,11 @@ function Summary({ quote }) {
         <div className={styles.row}><span>Tax</span><span>{money(s.tax_cents)}</span></div>
         <div className={styles.row}><strong>Supplier total</strong><strong>{money(s.total_cents)}</strong></div>
         {order && <p className={styles.orderId}>Order {order.id} · {orderLabel}</p>}
+        {cancel && quote.pickup_refunds_enabled && quote.status === "PAYMENT_VERIFIED" &&
+          quote.fulfillment.method === "PICKUP" && orderStatus === "AWAITING_ACCEPTANCE" &&
+          <button className={styles.secondary} disabled={busy} onClick={() => cancel(order, s)}>Cancel pickup from {s.store_name}</button>}
+        {orderStatus === "REFUND_PENDING" && <p role="status">Pickup cancelled. Your refund is pending confirmation.</p>}
+        {orderStatus === "REFUNDED" && order.refund_cents > 0 && <p>Refund confirmed · {money(order.refund_cents)}</p>}
         {order?.tracking && <p>Tracking · {order.tracking.carrier} <strong>{order.tracking.number}</strong></p>}
       </article>;
     })}
@@ -93,6 +98,22 @@ function Receipt({ id, back, onSignIn }) {
     read();
     return () => { active = false; clearTimeout(timer); };
   }, [id, version]);
+  async function cancel(order, supplier) {
+    if (lock.current || !window.confirm(`Cancel the pickup from ${supplier.store_name} and request a ${money(supplier.total_cents)} refund? Other stores are unaffected.`)) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      const {data} = await api.post("/order/supplier-orders/" + order.id + "/cancel");
+      setGroup(previous => ({...previous, orders: previous.orders.map(row =>
+        row.id === order.id ? {...row, status:data.status} : row)}));
+      setVersion(v => v + 1);
+    } catch (err) {
+      setError(err.response?.data?.message || "Cancellation unconfirmed. Check the order status before retrying.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
   async function pay() {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError("");
@@ -120,7 +141,7 @@ function Receipt({ id, back, onSignIn }) {
       {group.status === "PAYMENT_PENDING" && <p role="status">{state === "RETRY_PAYMENT" ? "Stripe could not confirm your payment. Retry using this checkout." : "We’ll check the same payment again. You can also return to Stripe to finish."}</p>}
       {group.status === "PAYMENT_VERIFIED" && <p>One payment covers {group.orders.length} supplier {group.orders.length === 1 ? "order" : "orders"}. Each supplier has its own order number below.</p>}
       {group.status === "PAYMENT_FAILED" && <p>Your reserved items were released. You can request a fresh quote.</p>}
-      <Summary quote={group} />
+      <Summary quote={group} cancel={cancel} busy={busy} />
       {["DRAFT","PAYMENT_PENDING"].includes(group.status) && group.payment_configured && <button onClick={pay} disabled={busy} className={styles.primary}>{busy ? "Connecting to Stripe…" : (group.status === "DRAFT" ? "Pay " + money(group.total_cents) + " with Stripe" : "Resume payment with Stripe")}</button>}
     </>}
     {(error || group?.status === "PAYMENT_PENDING") && <button className={styles.secondary} onClick={() => setVersion(v => v + 1)}>Check again</button>}
