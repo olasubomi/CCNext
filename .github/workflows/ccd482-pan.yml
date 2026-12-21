@@ -1,0 +1,31 @@
+name: CCD-482 Single staging pickup
+on:
+  push:
+    branches: [qa/ccd482-single-pan]
+    paths: ['.github/workflows/ccd482-pan.yml']
+permissions:
+  contents: read
+concurrency:
+  group: chopchow-staging-pickup-sandbox
+  cancel-in-progress: false
+jobs:
+  pickup:
+    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd482-single-pan' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix qa --ignore-scripts --no-save --package-lock=false playwright@1.56.1
+      - run: qa/node_modules/.bin/playwright install chromium
+      - name: One test payment for one pickup
+        env:
+          CUSTOMER_EMAIL: ${{ secrets.QA_CUSTOMER_EMAIL }}
+          CUSTOMER_PASSWORD: ${{ secrets.QA_CUSTOMER_PASSWORD }}
+          SUPPLIER_EMAIL: ${{ secrets.QA_SUPPLIER_EMAIL }}
+          SUPPLIER_PASSWORD: ${{ secrets.QA_SUPPLIER_PASSWORD }}
+        run: node qa/pan.cjs
