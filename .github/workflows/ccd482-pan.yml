@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   pickup:
-    if: github.repository == 'olasubomi/CCNext' && github.ref == 'refs/heads/qa/ccd482-single-pan' && github.run_attempt == '1'
+    if: ${{ false }} # Single approved payment completed in run 50708048493. Do not replay.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
