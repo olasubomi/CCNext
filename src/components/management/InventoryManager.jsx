@@ -110,7 +110,12 @@ function OfferForm({ offers, path, offer, saving, onSave, onCancel, catalogQuery
       setError("Mark the offer unavailable until tracked stock is greater than zero.");
     } else {
       setError("");
+      const review = offer?.stock_review_required && draft.availability === "AVAILABLE";
+      if (review && !window.confirm(tracked
+        ? "Confirm that you counted " + quantity + " available units before relisting."
+        : "Confirm that you can prepare this item again before relisting.")) return;
       onSave({
+        ...(review && { confirm_stock: true }),
         ...(offer ? { revision: offer.revision } : { item }),
         currency: "USD",
         price_cents: price,
@@ -126,6 +131,7 @@ function OfferForm({ offers, path, offer, saving, onSave, onCancel, catalogQuery
     <form className={styles.form} onSubmit={submit}>
       <fieldset disabled={saving}>
         {offer ? <p>Catalog item: <strong>{offer.item_name}</strong></p> : <CatalogPicker offers={offers} path={path} saving={saving} initialQuery={catalogQuery} value={item} onSelect={setItem} />}
+        {offer?.stock_review_required && <p role="status">A supplier reported this item unavailable. After the refund, verify availability before relisting.</p>}
         <div className={styles.fields}>
           <label>
             Unit price (USD)

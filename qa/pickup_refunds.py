@@ -37,7 +37,11 @@ def exercise(browser, width):
         elif path.endswith("/pickup-refunds"):
             data = dict(orders=[dict(row,reason="SUPPLIER_UNAVAILABLE")] if state["status"]=="REFUND_PENDING" else [])
         elif path.endswith(("/cancel", "/approve")):
-            assert req.method == "POST" and not req.post_data
+            assert req.method == "POST"
+            if len(submitted) == 1:
+                assert req.post_data_json == {"unavailable":[0]}
+            else:
+                assert not req.post_data
             submitted.append(path)
             state["status"] = "REFUNDED" if path.endswith("/approve") else "REFUND_PENDING"
             data = dict(id=order,status=state["status"])

@@ -45,6 +45,25 @@ function Shipment({ order, pending, advance }) {
   </form>;
 }
 
+function RejectPickup({ order, pending, advance }) {
+  const [missing, setMissing] = useState(order.items.length === 1 ? [0] : []);
+  return <div>
+    {order.items.length > 1 && <fieldset disabled={!!pending}>
+      <legend>Which items are unavailable?</legend>
+      {order.items.map((item, i) => <label key={i}>
+        <input type="checkbox" checked={missing.includes(i)} onChange={e =>
+          setMissing(e.target.checked ? [...missing, i] : missing.filter(n => n !== i))} />
+        {item.name}
+      </label>)}
+    </fieldset>}
+    <button className={styles.secondary} disabled={!!pending || !missing.length} onClick={() => {
+      if (window.confirm("Cancel this store’s entire pickup and request a refund? Unavailable items will stay unlisted until the store confirms stock.")) {
+        advance(order, "CANCEL", undefined, missing);
+      }
+    }}>Unable to fulfill</button>
+  </div>;
+}
+
 function Orders() {
   const [refunds, setRefunds] = useState(false);
   const [orders, setOrders] = useState([]);
@@ -103,7 +122,7 @@ function Orders() {
     };
   }, [load]);
 
-  async function advance(order, target, tracking) {
+  async function advance(order, target, tracking, unavailable) {
     if (locked.current) return;
     const request = ++sequence.current;
     locked.current = true;
@@ -111,7 +130,7 @@ function Orders() {
     setError("");
     try {
       const { data } = target === "CANCEL"
-        ? await api.post(path + "/" + order.id + "/cancel")
+        ? await api.post(path + "/" + order.id + "/cancel", { unavailable })
         : await api.patch(path + "/" + order.id, { status: target, tracking });
       if (sequence.current === request) {
         setOrders(current => current.map(row => row.id === data.id
@@ -159,9 +178,7 @@ function Orders() {
             {pending === order.id ? "Saving…" : action.label}
           </button>}
           {refunds && order.method === "PICKUP" && order.status === "AWAITING_ACCEPTANCE" &&
-            <button className={styles.secondary} disabled={!!pending} onClick={() => {
-              if (window.confirm("Reject this pickup and request a refund for the full supplier order?")) advance(order, "CANCEL");
-            }}>Unable to fulfill</button>}
+            <RejectPickup order={order} pending={pending} advance={advance} />}
         </article>;
       })}
     </div>
