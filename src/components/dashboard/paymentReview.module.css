@@ -1,0 +1,13 @@
+.payment { margin: 1.25rem 0; padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid #d6dedb; border-radius: .85rem; overflow-wrap: anywhere; }
+.heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .35rem; }
+.heading h2 { margin: 0; font-size: 1.25rem; }
+.warning { color: #913c11; }
+.confirmed { color: #176e4f; }
+.amounts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; padding: 1rem 0; background: #f3f6f5; border-radius: .65rem; text-align: center; }
+.amounts dt { font-size: clamp(.75rem,2.5vw,.92rem); color: #43545d; }
+.payment dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.amounts dd { font-size: clamp(1rem, 3vw, 1.45rem); }
+.payment summary { color: #176e4f; cursor: pointer; padding: .5rem 0; font-weight: 600; }
+.supplier { border-top: 1px solid #d6dedb; margin-top: .75rem; }
+.supplier h3 { font-size: 1rem; margin-bottom: .25rem; }
+.supplier dl div { display: flex; justify-content: space-between; gap: 1rem; margin: .35rem 0; }
