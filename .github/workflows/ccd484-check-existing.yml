@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   pickup:
+    if: ${{ false }} # Completed in 50740171654.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
