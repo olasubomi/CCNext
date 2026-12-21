@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   pickup:
+    if: ${{ false }} # Payment used. Never replay.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
