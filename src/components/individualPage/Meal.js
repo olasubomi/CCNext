@@ -1,3 +1,4 @@
+import MarketplaceCartButton from "../public-market/MarketplaceCartButton";
 import React, { useEffect, useState } from "react";
 import styles from "./meal.module.css";
 import { Carousel } from "react-responsive-carousel";
@@ -31,10 +32,7 @@ import moment from "moment";
 import { FaEnvelope } from "react-icons/fa";
 import { IoMdCall } from "react-icons/io";
 import { RejectionModal } from "../modal/rejection-modal";
-import { addToCart } from "../../actions";
-import { useDispatch } from "react-redux";
 import { BsArrowLeftCircleFill, BsArrowRightCircleFill } from "react-icons/bs";
-import { canItemBeAddedToCart } from "../../util/canAddToCart";
 
 function Meal(props) {
   //const url = 'http://localhost:3000/'
@@ -54,7 +52,7 @@ function Meal(props) {
   const [show, setShow] = useState(false);
   const [selectedItem, setSelectedItem] = useState({});
   const [openModal, setOpenModal] = useState(false);
-  const dispatch = useDispatch();
+
   console.log(selectedItem, "sele");
   const [quantity, setQuantity] = useState(1);
 
@@ -89,38 +87,7 @@ function Meal(props) {
     }
   };
 
-  const addItemToCart = (item, qty) => {
-    const user = JSON.parse(localStorage.getItem("user"));
 
-    let canAddToCart = canItemBeAddedToCart(item);
-
-    if (qty == 0) {
-      toast.error("Add a quantity");
-    } else {
-      if (canAddToCart) {
-        const payload = {
-          userId: user && user._id ? user._id : "",
-          storeId: "",
-          store_name: "",
-          itemId: item._id,
-          quantity: qty,
-          item_price: item.item_price,
-          currency: "$",
-          item_image: item.item_images[0],
-          itemName: item.item_name,
-          item_type: item.item_type ? item.item_type : "Meal",
-        };
-        try {
-          dispatch(addToCart(payload));
-          setOpenList(false);
-          setShow(false);
-          setOpenModal(false);
-        } catch (error) {
-          console.log(error);
-        }
-      }
-    }
-  };
   const [details, setDetails] = useState({
     listName: "",
     description: "",
@@ -364,12 +331,7 @@ function Meal(props) {
                   >
                     Add to Grocery List
                   </div>
-                  <div
-                    className={styles.btnfill}
-                    onClick={() => addItemToCart(props.meal, 1)}
-                  >
-                    Add to Cart
-                  </div>
+                  <MarketplaceCartButton className={styles.btnfill} item={props.meal} />
                 </div>
               )}
           </div>
