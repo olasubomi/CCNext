@@ -1808,3 +1808,13 @@
         height: clamp(534px, 40vw, 1050px);
     }
 }
+@media (max-width: 480px) {
+    .section_sub, .section_sub .section_box_container_cont { min-width: 0; }
+    .section_sub .section_box_container_input { max-width: 100%; box-sizing: border-box; }
+    .section_sub .section_box_container_button { flex-shrink: 0; }
+    .chop-home .hero .overlay h1 {
+        font-size: clamp(24px, 7vw, 32px);
+        line-height: 1.2;
+        padding: 0;
+    }
+}

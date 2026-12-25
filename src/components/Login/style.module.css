@@ -1104,3 +1104,20 @@
 
 
 }
+/* Let the existing recovery form shrink below its desktop width. */
+.forgot_password {
+  width: min(100%, 516px);
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 540px) {
+  .forgot_password .login_form {
+    min-width: 0;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .forgot_password .login_form_group,
+  .forgot_password .login_form_input { min-width: 0; }
+  .forgot_password .login_form_input { font-size: 16px; }
+  .forgot_password p { overflow-wrap: anywhere; }
+}
