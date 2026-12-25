@@ -33,6 +33,14 @@ def check(browser, width):
                 assert page.evaluate("""() => new Set(Array.from(
                     document.querySelectorAll('.home-section, .section-six, .section_cities'),
                     node => getComputedStyle(node).paddingLeft)).size === 1""")
+        if path == "/marketplace" and width < 900:
+            toggle = page.locator(".marketplace-button").first
+            option = page.get_by_text("Collection", exact=True).first
+            expect(option).not_to_be_visible()
+            toggle.click()
+            expect(option).to_be_visible()
+            toggle.click()
+            expect(option).not_to_be_visible()
         if path == "/forgotpassword":
             box = control.bounding_box()
             assert box["x"] >= 0 and box["x"] + box["width"] <= width

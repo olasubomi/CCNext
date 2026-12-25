@@ -702,12 +702,9 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
   const matches = useMediaQuery("(min-width: 900px)");
 
   useEffect(() => {
-    if (currentPathname.startsWith("/marketplace")) {
-      setOpenDropdown(true);
-    } else {
-      setOpenDropdown(false);
-    }
-  }, [currentPathname, activeSubLink]);
+    // Desktop uses a navigation row. On mobile the dropdown covers search.
+    setOpenDropdown(Boolean(matches && currentPathname.startsWith("/marketplace")));
+  }, [currentPathname, matches]);
 
   return (
     <div className={styles.navbar2}>
