@@ -1,7 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import Header from "../../src/components/Header/Header";
 import SideNav from "../../src/components/Header/sidenav";
 import Sidenav2 from "../../src/components/Header/sidenav2";
@@ -10,40 +10,7 @@ import api from "../../src/util/Api";
 import shell from "../../src/components/dashboard/dashboard.module.css";
 import styles from "../../src/components/dashboard/overview.module.css";
 
-const views = {
-  customer: {
-    title: "Customer", heading: "Plan your next shop",
-    links: [
-      ["/groceries", "Grocery lists", "Build a list or pick up where you left off."],
-      ["/marketplace", "Marketplace", "Find products, meals and stores."],
-      ["/cart", "Shopping cart", "Review quantities and the store for each item."],
-    ],
-  },
-  supplier: {
-    title: "Supplier", heading: "Run your stores",
-    links: [
-      ["/dashboard/manage-store", "Manage stores", "Update store profiles and review staff."],
-      ["/dashboard/manage-store/inventory", "Inventory", "Review prices and stock at assigned stores."],
-      ["/dashboard/orders/orders", "Supplier orders", "Review paid orders and update fulfillment."],
-      ["/dashboard/suggestedmeals", "Suggestions", "Review your contributions to the marketplace."],
-    ],
-  },
-  driver: {
-    title: "Driver", heading: "Prepare for deliveries",
-    links: [
-      ["/dashboard/userprofile", "Driver profile", "Review your vehicle and availability."],
-      ["/support", "Get help", "Ask about delivery setup or a change in your schedule."],
-    ],
-  },
-  admin: {
-    title: "Admin", heading: "Review marketplace activity",
-    links: [
-      ["/dashboard/suggestedmeals", "Store review and permissions", "Choose Store to review listings or manage supplier permissions."],
-      ["/dashboard/suggestedmeals", "Content review", "Review suggested meals and products."],
-      ["/dashboard/blog/create", "Create a post", "Share an update with the community."],
-    ],
-  },
-};
+import { views, useDashboardRole } from "../../src/components/dashboard/RoleTools";
 
 function count(value, singular, plural) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error();
@@ -93,50 +60,53 @@ function Overview({ role, user }) {
 
   return <>
     <h2>{view.heading}</h2>
-    <div className={styles.summary} role="status">
+    {summary?.values?.length !== 0 && <div className={styles.summary} role="status">
       {!summary && "Loading your overview…"}
       {summary?.values?.map(value => <span key={value}>{value}</span>)}
       {summary?.error === 401 ? <Link href="/login">Sign in again to refresh your overview</Link>
         : summary?.error === 403 ? "Your account does not have access to this summary."
         : summary?.error ? <>Could not load your summary.
           <button onClick={() => { setSummary(null); setRetry(n => n + 1); }}>Retry</button></> : null}
-    </div>
+    </div>}
     <nav className={styles.cards} aria-label={view.title + " tools"}>
       {view.links.map(([href, title, detail]) => <Link href={href} key={title}>
         <strong>{title}<span aria-hidden="true"> →</span></strong>
         <span>{detail}</span>
       </Link>)}
+      {role !== "driver" && <Link href="/dashboard/userprofile">
+        <strong>My profile <span aria-hidden="true">→</span></strong>
+        <span>Update your photo and account details.</span>
+      </Link>}
     </nav>
   </>;
 }
 
-export default function Dashboard() {
+export default function Dashboard({ adminPage = false, children }) {
   const dispatch = useDispatch();
-  const user = useSelector(state => state.Auth.authUser);
-  const selected = useSelector(state => state.userType.selectedUserType);
-  const roles = [...new Set([user?.user_type].flat().filter(role =>
-    typeof role === "string" && Object.hasOwn(views, role)))];
-  const role = roles.includes(selected) ? selected : roles[0];
+  const { user, roles, role: selected } = useDashboardRole();
+  const role = adminPage ? (roles.includes("admin") ? "admin" : null) : selected;
   useEffect(() => {
-    if (role && role !== selected) dispatch(setSelectedUserType(role));
-  }, [dispatch, role, selected]);
+    if (adminPage && role && selected !== role) dispatch(setSelectedUserType(role));
+  }, [adminPage, dispatch, role, selected]);
 
-  return <div className={shell.container + " " + shell.col2}>
-    <Head><title>Chop Chow Dashboard</title></Head>
+  return <div className={shell.container + " " + shell.col2 + " " + styles.layout}>
+    <Head><title>{adminPage ? "Chop Chow Admin" : "Chop Chow Dashboard"}</title></Head>
     <Header />
     <SideNav />
     <div className={shell.left}><Sidenav2 showBottom={false} /></div>
     <div className={shell.empty} />
     <main className={shell.center + " " + styles.page}>
-      <h1>{user?.first_name ? "Welcome, " + user.first_name : "Dashboard"}</h1>
+      <h1>{adminPage ? "Admin dashboard" : user?.first_name ? "Welcome, " + user.first_name : "Dashboard"}</h1>
       {!user?._id ? <Link href="/login">Sign in to see your dashboard</Link>
-        : !role ? <Link href="/dashboard/userprofile">Review your account profile</Link>
+        : !role ? <p>Administrator access required. <Link href="/dashboard">My dashboard</Link></p>
         : <>
-          <div className={styles.roles} role="group" aria-label="Dashboard view">
-            {roles.map(key => <button key={key} aria-pressed={key === role}
-              onClick={() => dispatch(setSelectedUserType(key))}>{views[key].title}</button>)}
-          </div>
+          {adminPage ? <Link href="/dashboard">My dashboard</Link> :
+            <div className={styles.roles} role="group" aria-label="Dashboard view">
+              {roles.map(key => <button key={key} aria-pressed={key === role}
+                onClick={() => dispatch(setSelectedUserType(key))}>{views[key].title}</button>)}
+            </div>}
           <Overview key={user._id + role} user={user} role={role} />
+          {role === "admin" && children}
         </>}
     </main>
   </div>;
