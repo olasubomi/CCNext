@@ -12,6 +12,7 @@ def exercise(browser, width):
     page = browser.new_page(viewport={"width": width, "height": 920})
     page.set_default_timeout(30000)
     page.add_init_script("""localStorage.user=JSON.stringify({_id:'aaaaaaaaaaaaaaaaaaaaaaaa',first_name:'Test',super_app_admin:true,user_type:['supplier']});
+    localStorage.setItem('persist:root',JSON.stringify({Auth:JSON.stringify({authUser:JSON.parse(localStorage.user),isAuthenticated:true,token:'fixture'})}));
     localStorage.setItem('x-auth-token','fixture');localStorage.setItem('in',String(Date.now()))""")
     page.on("dialog", lambda dialog: dialog.accept())
     state = {"status": "AWAITING_ACCEPTANCE", "enabled": True}

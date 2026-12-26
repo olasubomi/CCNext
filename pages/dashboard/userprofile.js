@@ -1,3 +1,4 @@
+import ProfilePhoto from "../../src/components/Header/ProfilePhoto";
 import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-bootstrap";
 
@@ -103,7 +104,7 @@ const UserProfile = (props) => {
   const [changingPassword, setChangingPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
-  const [profileImageFailed, setProfileImageFailed] = useState(false);
+
   const { authUser, isAuthenticated } = useSelector((state) => state.Auth);
   const selectedUserType = useSelector(
     (state) => state.userType.selectedUserType
@@ -735,13 +736,8 @@ const UserProfile = (props) => {
                     <div className={styles.profile_image_con}>
                       <div className={styles.profile_image}>
 
-                        {(profileImageData === '' && (!props.auth.authUser?.profile_picture || profileImageFailed)) && <UserIcon />}
-                        {(profileImageData === '' && props.auth.authUser?.profile_picture && !profileImageFailed) &&
-                          <Image width={200} height={200} src={props.auth.authUser.profile_picture}
-                            className={styles.profile_image}
-                            alt="profile picture"
-                            onError={() => setProfileImageFailed(true)} />
-                        }
+                        {profileImageData === '' &&
+                          <ProfilePhoto user={props.auth.authUser} size={200} className={styles.profile_image} />}
                         <img id="profile_image" width='100%' alt="profile" style={{ display: "none" }} />
                       </div>
                       <p onClick={uploadProfileImage}>Change Picture</p>
