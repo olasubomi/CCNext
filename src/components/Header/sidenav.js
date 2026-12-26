@@ -1,3 +1,5 @@
+import ProfilePhoto from "./ProfilePhoto";
+import { useDashboardRole } from "../dashboard/RoleTools";
 import styles from "./header.module.css";
 import React, { useState } from "react";
 import openIcon from "../../../public/assets/icons/eva_menu-open.png";
@@ -25,8 +27,7 @@ function SideNav(props) {
 
     window.event.returnValue = false;
   }
-  const selectedUserType = useSelector((state) => state.userType.selectedUserType);
-
+  const { role: selectedUserType } = useDashboardRole();
   return (
     <div className={styles.navbar_side}>
       <div
@@ -59,25 +60,13 @@ function SideNav(props) {
           </div>
 
           <div className={styles.sidenav_top_row_2}>
-            {props?.auth?.authUser?.profile_picture ? (
-              <Image
-                width={100}
-                height={100}
-                src={props?.auth?.authUser?.profile_picture}
-                alt={props?.auth?.authUser?.first_name}
-                className={styles.sidenav_top_row_2_img}
-              />
-            ) : (
-              <div className={styles.sidenav_top_row_2_img}>
-                <UserIcon />
-              </div>
-            )}
+            <ProfilePhoto user={props.auth.authUser} size={80} className={styles.sidenav_top_row_2_img} />
             <div>
               {props?.auth?.authUser?.first_name &&
                 <h3>
                 {props?.auth?.authUser?.first_name +
                   " " +
-                  props?.auth?.authUser?.last_name}
+                  (props.auth.authUser.last_name || "")}
               </h3>
               }
               <p className={styles.sidenav_top_row_2_text}>

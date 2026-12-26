@@ -1,3 +1,4 @@
+import ProfilePhoto from "../../src/components/Header/ProfilePhoto";
 import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-bootstrap";
 
@@ -695,12 +696,8 @@ const UserProfile = (props) => {
                     <div className={styles.profile_image_con}>
                       <div className={styles.profile_image}>
 
-                        {(profileImageData === '' && props.auth.authUser?.profile_picture === undefined) && <UserIcon />}
-                        {(profileImageData === '' && props.auth.authUser.profile_picture !== undefined) &&
-                          <Image width={200} height={200} src={props.auth.authUser.profile_picture}
-                            className={styles.profile_image}
-                            alt="profile_picture" />
-                        }
+                        {profileImageData === '' &&
+                          <ProfilePhoto user={props.auth.authUser} size={200} className={styles.profile_image} />}
                         <img id="profile_image" width='100%' alt="profile" style={{ display: "none" }} />
                       </div>
                       <p onClick={uploadProfileImage}>Change Picture</p>
