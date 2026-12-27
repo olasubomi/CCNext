@@ -630,7 +630,7 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
 
   const handleActiveSubLink = (id) => {
     setActiveSubLink(id);
-    setOpenDropdown(true);
+    setOpenDropdown(matches);
     if (id > 0) {
       const sublinkPaths = [
         "/marketplace/stores",
@@ -647,7 +647,7 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
       setOpenDropdown((prev) => !prev);
       setActiveSubLink(0);
     } else {
-      setOpenDropdown(true);
+      setOpenDropdown(false);
       router.push("/marketplace");
     }
   };
@@ -677,12 +677,8 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
   const matches = useMediaQuery("(min-width: 900px)");
 
   useEffect(() => {
-    if (currentPathname.startsWith("/marketplace")) {
-      setOpenDropdown(true);
-    } else {
-      setOpenDropdown(false);
-    }
-  }, [currentPathname, activeSubLink]);
+    setOpenDropdown(matches && currentPathname.startsWith("/marketplace"));
+  }, [currentPathname, matches]);
 
   return (
     <div className={styles.navbar2}>
@@ -690,7 +686,7 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
         <div className={styles.navbar_main}>
           <ul className={styles.navbar_main_links}>
             <li className={styles.navbar_main_link}>
-              <span
+              <button type="button" style={{background:"none",border:0,padding:0,font:"inherit",cursor:"pointer"}} aria-expanded={openDropdown}
                 className={
                   currentPathname.startsWith("/marketplace")
                     ? "marketplace-button"
@@ -699,13 +695,10 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
                 onClick={handleMarketplaceClick}
               >
                 Marketplace
-              </span>
+              </button>
             </li>
             <li className={styles.navbar_main_link}>
               <NavLink href="/chef">Chefs</NavLink>
-            </li>
-            <li className={styles.navbar_main_link}>
-              <NavLink href="/blog">Blog</NavLink>
             </li>
           </ul>
 
@@ -747,8 +740,7 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
                 "Meals",
                 "Products",
                 "Utensils",
-                "Categories",
-                "Collection",
+
               ].map((elem, index, array) => (
                 <span key={index} style={{ display: "flex", gap: "1.4rem" }}>
                   <p
@@ -779,8 +771,7 @@ export function Header2({ pathname, activeSubLink, setActiveSubLink }) {
                 "Meals",
                 "Products",
                 "Utensils",
-                "Categories",
-                "Collection",
+
               ].map((elem, index, array) => (
                 <>
                   <span key={index}>

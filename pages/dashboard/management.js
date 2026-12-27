@@ -6,8 +6,6 @@ import Sidenav2 from "../../src/components/Header/sidenav2";
 import Header from "../../src/components/Header/Header";
 import SideNav from "../../src/components/Header/sidenav";
 import styles from "../../src/components/dashboard/management.module.css";
-import profileStyles from "../../src/components/dashboard/profile.module.css";
-import { Button, TextField } from "@mui/material";
 import {
   container,
   col2,
@@ -20,11 +18,7 @@ import axios from "../../src/util/Api";
 import { storeRequestMessage } from "../../src/util/storeManagement";
 import { useMediaQuery } from "../../src/hooks/usemediaquery";
 import { IoIosCloseCircle } from "react-icons/io";
-import { BsFillCreditCard2BackFill } from "react-icons/bs";
 import { FaPhoneAlt } from "react-icons/fa";
-import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
-import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
-import { TimePicker } from "@mui/x-date-pickers/TimePicker";
 import { styled } from "@mui/material/styles";
 import Switch from "@mui/material/Switch";
 import { toast } from "react-toastify";
@@ -375,7 +369,7 @@ const Management = ({ storeId, routeReady }) => {
         <Sidenav2 showBottom={false} />
       </div>
       <div className={empty}></div>
-      <div className={center}>
+      <div className={center + " " + styles.manageBody}>
         <div>
           <Link className={styles.inventoryLink} href="/dashboard/manage-store">Back to Manage Stores</Link>
           {routeReady && !storeId && <p>Choose a store from Manage Stores.</p>}
@@ -621,108 +615,39 @@ const Management = ({ storeId, routeReady }) => {
                 <ShippingOverview storeId={storeId} overview={overview} />
               )}
               {active === 3 && (
-                <div className={styles.store23}>
-                  <h5>Payment</h5>
-                  <div className={styles.payment}>
-                    <div className={styles.cards}>
-                      <div className={styles.card}>
-                        <BsFillCreditCard2BackFill />
-                        <p>Cards</p>
-                      </div>
-                      <div className={styles.paypal}>
-                        <img src="/assets/logos/paypal.png" />
-                      </div>
-                      <div className={styles.paypal}>
-                        <img
-                          src="/assets/logos/sezzle.png"
-                          className={styles.sezzle}
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <p>Choose card type</p>
-                    </div>
-                  </div>
-                </div>
+                <section className={styles.storeSettings}>
+                  <h5>Payment method</h5>
+                  <p>Customers see available payment methods at checkout. You can’t connect a payment provider or change payout settings here.</p>
+                </section>
               )}
               {active === 4 && (
                 <div>
-                  <div>
-                    <h5>Set Working Hours</h5>
-                    <p>
-                      Configure the standard hours of operation for this store
-                    </p>
-                    <div className={styles.payment}>
-                      <div className={profileStyles.profile_workinghour_days}>
-                        {days.map((day) => {
-                          return (
-                            <div
-                              className={profileStyles.profile_workinghour_day}
-                            >
-                              <h3>{day}</h3>
-                              <div
-                                className={
-                                  profileStyles.profile_workinghour_switch
-                                }
-                              >
-                                <AntSwitch
-                                  checked={times[day]["open"]}
-                                  onChange={() =>
-                                    handleDayAvailabiltyChange(
-                                      !times[day]["open"],
-                                      day,
-                                      "open"
-                                    )
-                                  }
-                                  inputProps={{ "aria-label": "ant design" }}
-                                />
-                                {times[day]["open"] ? "Open" : "Closed"}
-                              </div>
-                              <div
-                                className={
-                                  profileStyles.profile_workinghour_date
-                                }
-                              >
-                                <LocalizationProvider
-                                  dateAdapter={AdapterDayjs}
-                                >
-                                  <TimePicker
-                                    value={times[day]["from"]}
-                                    onChange={(time) =>
-                                      handleTime(time, day, "from")
-                                    }
-                                    renderInput={(params) => (
-                                      <TextField {...params} />
-                                    )}
-                                  />
-                                </LocalizationProvider>
-                              </div>
-                              <h4>To</h4>
-                              <div
-                                className={
-                                  profileStyles.profile_workinghour_date
-                                }
-                              >
-                                <LocalizationProvider
-                                  dateAdapter={AdapterDayjs}
-                                >
-                                  <TimePicker
-                                    value={times[day]["to"]}
-                                    onChange={(time) =>
-                                      handleTime(time, day, "to")
-                                    }
-                                    renderInput={(params) => (
-                                      <TextField {...params} />
-                                    )}
-                                  />
-                                </LocalizationProvider>
-                              </div>
-                            </div>
-                          );
+                  <section className={styles.storeSettings}>
+                    <h5>Set store hours</h5>
+                    <p>Choose when the store opens and closes each day.</p>
+                    {days.map(day => (
+                      <div key={day} className={styles.hoursDay}>
+                        <strong>{day}</strong>
+                        <label>
+                          <AntSwitch checked={times[day].open}
+                            disabled={saving || !access.canEditProfile}
+                            onChange={e => handleDayAvailabiltyChange(e.target.checked, day, "open")}
+                            inputProps={{ "aria-label": day + " open" }} />
+                          {times[day].open ? "Open" : "Closed"}
+                        </label>
+                        {times[day].open && ["from", "to"].map(when => {
+                          const label = when === "from" ? "Opens" : "Closes";
+                          const time = times[day][when];
+                          return <label key={when}>{label}
+                            <input type="time" aria-label={day + " " + label}
+                              value={time?.isValid() ? time.format("HH:mm") : ""}
+                              disabled={saving || !access.canEditProfile}
+                              onChange={e => handleTime(clockValue(e.target.value), day, when)} />
+                          </label>;
                         })}
                       </div>
-                    </div>
-                  </div>
+                    ))}
+                  </section>
                   <div
                     style={{
                       display: "flex",

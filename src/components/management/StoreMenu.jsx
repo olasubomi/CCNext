@@ -80,7 +80,7 @@ export default function StoreMenu({ storeId, overview, profile, offers = [], act
       else setError("Could not load the store menu.");
       const data = plan.value?.data;
       if (path && data?.offers?.length && data.leads?.length) setContext(data);
-      else if (path) setError("Product mapping is unavailable.");
+      else if (path) setError("Shipping estimates are unavailable.");
       setLoading(false);
     }
     load().catch(() => {
@@ -126,7 +126,7 @@ export default function StoreMenu({ storeId, overview, profile, offers = [], act
   function action(offer, title) {
     return <button type="button" className={styles.mapAction} disabled={actions?.locked} aria-expanded={mapping === offer.id}
       onClick={() => setMapping(mapping === offer.id ? "" : offer.id)}>
-      {mapping === offer.id ? "Close mapping" : title}
+      {mapping === offer.id ? "Close estimate" : title}
     </button>;
   }
   return <div className={styles.storeInfo} data-hj-suppress="">
@@ -166,7 +166,8 @@ export default function StoreMenu({ storeId, overview, profile, offers = [], act
       <button type="button" disabled={actions.locked} onClick={actions.refresh}>Refresh offers</button>
     </div>}
     {editing === null && editor}
-    {context && <p className={styles.menuHelp}>Map product lets you choose a Supplier directory lead for a private shipping estimate. It won’t assign a supplier or change stock.</p>}
+    {actions && <p className={styles.menuHelp}>Remove listing deletes a menu entry only. Remove from sale stops purchases of an available offer. Use Edit offer to change price, stock or availability.</p>}
+    {context && <p className={styles.menuHelp}>Estimate shipping compares an offer with a supplier lead privately. It won’t change stock, assign a supplier or place an order.</p>}
     {loading && <p role="status">Loading menu…</p>}
     {error && <p role="alert">{error} <button onClick={reload}>Retry</button></p>}
     {!loading && !error && !groups.length && <p>{query || category ? "No matching items." : "No items in this store yet."}</p>}
@@ -196,7 +197,7 @@ export default function StoreMenu({ storeId, overview, profile, offers = [], act
                 {row.sale.availability === "AVAILABLE" && <button type="button" className={styles.mapAction}
                   disabled={actions.locked} onClick={() => actions.unlist(row.sale)}>Remove from sale</button>}
               </>}
-              {row.offer && action(row.offer, "Map product")}
+              {row.offer && action(row.offer, "Estimate shipping")}
               {actions && !row.sale && !row.offer && <button type="button" className={styles.mapAction}
                 disabled={actions.locked} onClick={() => add(row.label)}>Find in catalog</button>}
               {row.legacyId && <button disabled={actions?.locked} className={styles.menuRemove} aria-label={"Remove " + row.label + " from menu"}
@@ -209,7 +210,7 @@ export default function StoreMenu({ storeId, overview, profile, offers = [], act
       </table>
     </div>)}
     {sample && !query && !category && <>
-      {action(sample, "Try mapping a sample product")}
+      {action(sample, "Try a sample shipping estimate")}
       {mapping === sample.id && planner(sample)}
     </>}
   </div>;

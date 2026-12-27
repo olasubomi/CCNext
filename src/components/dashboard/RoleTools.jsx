@@ -1,3 +1,4 @@
+import { loginRole } from "../../util/dashboardRole.mjs";
 import Link from "next/link";
 import { useSelector } from "react-redux";
 import styles from "./overview.module.css";
@@ -33,7 +34,6 @@ export const views = {
       ["/dashboard/suggestedmeals", "Store review and permissions", "Choose Store to review listings or manage supplier permissions."],
       ["/admin/payments", "Review payments and refunds", "Check supplier allocations and payment exceptions."],
       ["/dashboard/management", "Store management", "Review store information and staff."],
-      ["/dashboard/blog/create", "Create a post", "Share an update with the community."],
     ],
   },
 };
@@ -46,7 +46,7 @@ export function useDashboardRole() {
     typeof key === "string" && Object.hasOwn(views, key)))];
   if (user?.super_app_admin === true && !roles.includes("admin")) roles.unshift("admin");
   if (user?._id && !roles.length) roles.push("customer");
-  return { user, roles, role: roles.includes(selected) ? selected : roles[0] };
+  return { user, roles, role: roles.includes(selected) ? selected : roles.length ? loginRole(user) : undefined };
 }
 
 export function HomeTools() {
