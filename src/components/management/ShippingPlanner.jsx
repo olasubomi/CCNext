@@ -73,7 +73,7 @@ export default function ShippingPlanner({ path, context, setContext, offer, relo
     } finally { setBusy(false); }
   }
   return <section className={styles.directory} data-hj-suppress="">
-    <h3>Product mapping &amp; shipping calculator</h3>
+    <h3>Shipping estimate</h3>
     <strong>{offer.name} · {offer.id === "sample" ? "Simulation" : money(offer.price - offer.discount)}</strong>
     <p>Private estimate in USD. Sample values and unverified leads cannot activate checkout or change stock.</p>
     {context && <form className={styles.planner} onSubmit={e => { e.preventDefault(); calculate(false); }}>

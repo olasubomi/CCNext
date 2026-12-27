@@ -1,3 +1,4 @@
+import { loginRole } from "../../util/dashboardRole.mjs";
 import React, { useState, useEffect } from "react";
 import styles from "./style.module.css";
 import PasswordField from "../common/PasswordField";
@@ -86,11 +87,13 @@ function Login(props) {
   useEffect(() => {
     const user = JSON.parse(localStorage.getItem("user"));
     if (props.auth.isAuthenticated && user) {
+      const role = loginRole(props.auth.authUser);
+      dispatch(setSelectedUserType(role));
       const returnTo = router.query.returnTo;
       if (typeof returnTo === "string" && (/^\/checkout(?:\?|$)/.test(returnTo) || returnTo === "/dashboard/orders/orders")) {
         router.push(returnTo);
       } else {
-        router.push(props.auth.authUser.super_app_admin ? "/admin" : "/dashboard");
+        router.push(role === "admin" ? "/admin" : "/dashboard");
       }
       setIsOpen(false);
     } else {
@@ -111,13 +114,6 @@ function Login(props) {
     await props.login(email, password, rememberPassword, () => {
       console.log("calling callback");
       setLoginLoading(false);
-      dispatch(
-        setSelectedUserType(
-          Array(JSON.parse(localStorage.getItem("user") || "{}"))
-            ? JSON.parse(localStorage.getItem("user") || "{}")?.user_type?.[0]
-            : "customer"
-        )
-      );
     });
 
     // setTimeout(() => {

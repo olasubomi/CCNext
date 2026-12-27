@@ -72,7 +72,7 @@ with sync_playwright() as p:
   search.fill("bOw")
   page.get_by_role("button",name="Bowl · $11.99").click()
   assert page.get_by_role("row").count()==2
-  page.get_by_role("button",name="Map product",exact=True).click()
+  page.get_by_role("button",name="Estimate shipping",exact=True).click()
   page.get_by_text("Bowl · $11.99",exact=True).wait_for()
   assert not page.get_by_label("Store inventory").count()
   assert page.get_by_label("Source SKU").input_value()==""
@@ -82,7 +82,7 @@ with sync_playwright() as p:
   page.get_by_label("Filter category").select_option("Meal")
   assert not page.get_by_text("Bowl",exact=True).count()
   page.get_by_label("Filter category").select_option("")
-  page.get_by_text("Try mapping a sample product").click()
+  page.get_by_text("Try a sample shipping estimate").click()
   button=page.get_by_text('Calculate margin',exact=True)
   button.click()
   page.get_by_text('Estimated contribution $6.76 · 45.1%').wait_for()
@@ -153,7 +153,7 @@ with sync_playwright() as p:
   page.get_by_label("Units in stock").fill("2")
   click("Save offer")
   rice=page.get_by_role("row").filter(has=page.get_by_text("Rice",exact=True))
-  rice.get_by_role("button",name="Map product").wait_for()
+  rice.get_by_role("button",name="Estimate shipping").wait_for()
   rice.scroll_into_view_if_needed()
   assert rice.count()==1
   click("Edit offer")
@@ -163,14 +163,14 @@ with sync_playwright() as p:
   assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
   click("Refresh offers")
   page.get_by_text("5 units",exact=True).wait_for()
-  rice.get_by_role("button",name="Map product").click()
+  rice.get_by_role("button",name="Estimate shipping").click()
   page.get_by_text("Rice · $6.00",exact=True).wait_for()
   page.get_by_label("Supplier lead").select_option("lead1")
   assert page.get_by_label("Supplier lead").input_value()=="lead1"
   assert page.get_by_text("5 units",exact=True).count()==1
   page.goto("https://staging.chopchow.app/dashboard/manage-store/inventory?storeId="+store)
   page.get_by_text("5 units",exact=True).wait_for()
-  assert not page.get_by_text("Map product",exact=True).count()
+  assert not page.get_by_text("Estimate shipping",exact=True).count()
   click("Edit offer")
   page.get_by_role("combobox",name="Availability").select_option("AVAILABLE")
   click("Save offer")

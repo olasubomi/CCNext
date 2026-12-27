@@ -1008,3 +1008,45 @@ cursor: pointer;
 .menuRow > :first-child { width: 36%; }
 .menuRow td:last-child button { display: block; text-align: left; }
 .menuRow .menuRemove { color: #85412c; font-size: 13px; text-decoration: underline; }
+
+.manageBody.manageBody { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.manageBody > div, .manageBody .store { min-width: 0; box-sizing: border-box; }
+.storeSettings { font-size: 16px; color: #242424; line-height: 1.5; }
+.storeSettings h5 { font-size: 20px; font-weight: 700; margin: 0 0 8px; }
+.storeSettings p { margin: 0 0 16px; }
+.hoursDay {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  border-top: 1px solid #dee7df;
+}
+.hoursDay strong { text-transform: capitalize; }
+.hoursDay label { display: grid; font-size: 14px; gap: 6px; min-width: 0; }
+.hoursDay label:first-of-type { display: flex; justify-content: flex-end; align-items: center; }
+.hoursDay input[type=time] {
+  width: 100%; box-sizing: border-box; min-width: 0; min-height: 46px;
+  font: 16px system-ui; padding: 6px; color: #16482a; background: white;
+  border: 1px solid #9aae9e; border-radius: 8px;
+}
+@media (min-width: 1150px) {
+  .hoursDay { grid-template-columns: 1fr 1fr 1.5fr 1.5fr; }
+  .hoursDay label:first-of-type { justify-content: flex-start; }
+}
+@media (max-width: 700px) {
+  .manageBody.manageBody { padding-inline: 12px; padding-bottom: 110px; }
+  .manageBody .store { padding: 14px; }
+  .manageBody .summaryCard2 { padding: 12px; gap: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .manageBody .summaryCard2 button { width: 100%; }
+  .manageBody .storeInfo { padding: 0; }
+  .storeInfo .table, .storeInfo .table tbody, .storeInfo .table tr, .storeInfo .table td {
+    display: block; box-sizing: border-box; width: 100%; max-width: 100%;
+  }
+  .storeInfo .table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .storeInfo .table .menuRow { padding: 12px; }
+  .storeInfo .table .menuRow td { padding: 4px 0; line-height: 1.5; font-size: 16px; }
+  .storeInfo .table .menuRow td:first-child { font-weight: 600; }
+  .storeInfo .table .menuRow td:last-child { display: flex; gap: 4px 14px; flex-wrap: wrap; }
+  .storeInfo .menuRow td:last-child button { min-height: 44px; padding: 4px 0; font-size: 15px; }
+}

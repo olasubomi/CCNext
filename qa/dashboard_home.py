@@ -119,7 +119,8 @@ def suite(browser):
     print("admin, authorization, shortcuts, avatar and role switching passed")
 
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path="/usr/bin/chromium")
-    suite(browser)
-    browser.close()
+if __name__ == '__main__':
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path="/usr/bin/chromium")
+        suite(browser)
+        browser.close()

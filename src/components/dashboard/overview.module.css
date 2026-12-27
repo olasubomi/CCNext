@@ -49,3 +49,7 @@
   .quick { justify-content: flex-start; padding: 8px 12px; }
   .quick a { font-size: 14px; padding-inline: 8px; }
 }
+@media (max-width: 768px) {
+  .quick { flex-wrap: nowrap; overflow-x: auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .quick a { flex-shrink: 0; }
+}

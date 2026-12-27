@@ -1,3 +1,4 @@
+import { rememberRole } from "../../src/util/dashboardRole.mjs";
 import Head from "next/head";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -103,7 +104,7 @@ export default function Dashboard({ adminPage = false, children }) {
           {adminPage ? <Link href="/dashboard">My dashboard</Link> :
             <div className={styles.roles} role="group" aria-label="Dashboard view">
               {roles.map(key => <button key={key} aria-pressed={key === role}
-                onClick={() => dispatch(setSelectedUserType(key))}>{views[key].title}</button>)}
+                onClick={() => { rememberRole(user, key); dispatch(setSelectedUserType(key)); }}>{views[key].title}</button>)}
             </div>}
           <Overview key={user._id + role} user={user} role={role} />
           {role === "admin" && children}
