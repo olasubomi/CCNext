@@ -1,3 +1,4 @@
+import { useDashboardRole } from "../dashboard/RoleTools";
 import {
   DashBoardIcon,
   HotMealIcon,
@@ -27,9 +28,7 @@ import Image from "next/image";
 function SideNav2(props) {
   const { isOpen, setIsOpen } = useAuth();
   const router = useRouter();
-  const selectedUserType = useSelector(
-    (state) => state?.userType?.selectedUserType
-  );
+  const { role: selectedUserType } = useDashboardRole();
 
   function toggleLogin() {
     props.setOpenLogin(!props.openLogin);
@@ -41,18 +40,13 @@ function SideNav2(props) {
     router.push("/");
   }
 
-  const [user, setUser] = useState({});
-
-  useEffect(() => {
-    const data = JSON.parse(localStorage.getItem("user") || "{}");
-    setUser(data);
-  }, []);
+  const user = props.auth.authUser;
   return (
     <div className={styles.sidenav_links_con}>
       <div className={styles.sidenav_links}>
         {props.auth.authUser && (
           <React.Fragment>
-            <Link href="/dashboard">
+            <Link href={selectedUserType === "admin" ? "/admin" : "/dashboard"}>
               <div
                 className={
                   styles.sidenav_link +

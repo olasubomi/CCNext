@@ -1,3 +1,4 @@
+import { HomeTools } from "../src/components/dashboard/RoleTools";
 import heroImage1 from "../public/assets/home/hero-image.png";
 import heroImage2 from "../public/assets/home/page-2.png";
 import heroImage3 from "../public/assets/home/page-3.png";
@@ -104,6 +105,7 @@ export default function HomePage() {
   return (
     <div className="chop-home">
       <div className="home_page_container">
+        <HomeTools />
         <Carousel
           showDots
           responsive={responsive}
@@ -290,7 +292,7 @@ export default function HomePage() {
                   'Supplier',
                   'Customer',
                   'Driver'
-                ].map((element, idx) => <button onClick={() => setActive(idx + 1)} key={element}>{element}</button>
+                ].map((element, idx) => <button type="button" aria-pressed={active === idx + 1} onClick={() => setActive(idx + 1)} key={element}>{element}</button>
                 )
               }
 
@@ -322,7 +324,7 @@ export default function HomePage() {
                       : "Set up your vehicle and availability to prepare for local deliveries."
                 }
               </p>
-              <button>Get Started</button>
+              <button onClick={() => router.push(active === 2 ? "/marketplace" : "/dashboard")}>Get Started</button>
               <div className="chef-image"
                 style={{
                   backgroundImage: active === 1 ? 'url(./assets/home/chef.png)' : active === 2 ? 'url(./assets/home/card-2.png)' : 'url(./assets/home/card-3.png)',

@@ -1,3 +1,4 @@
+import ProfilePhoto from "./ProfilePhoto";
 import img_logo from "../../../public/assets/logos/chopchow-logo.png";
 import styles from "./header.module.css";
 
@@ -123,11 +124,7 @@ function Header(props) {
   };
 
   const dropdownRef = useRef(null);
-  const toggleUserDetails = () => {
-    if (!openUserDetails || dropdownRef.current === event.target) {
-      setOpenUserDetails(!openUserDetails);
-    }
-  };
+  const toggleUserDetails = () => setOpenUserDetails(open => !open);
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -237,25 +234,11 @@ function Header(props) {
                 </Link>
               ) : (
                 <div className={styles.navbar_user_info} ref={dropdownRef}>
-                  {authUser?.profile_picture !== "" &&
-                    authUser?.profile_picture !== undefined ? (
-                    <div onClick={toggleUserDetails}>
-                      {" "}
-                      <Image
-                        id="userImg"
-                        width={34}
-                        height={34}
-                        src={authUser?.profile_picture}
-                        alt={props?.auth?.authUser?.username}
-                        className={styles.navbar_user_img}
-                      />
-                    </div>
-                  ) : (
-                    <div onClick={toggleUserDetails}>
-                      <UserIcon style={styles.navbar_user_img} />
-                    </div>
-                  )}
-
+                  <button type="button" onClick={toggleUserDetails}
+                    aria-label="Account menu" aria-expanded={openUserDetails}
+                    style={{display:"grid",placeItems:"center",background:"transparent",border:0,padding:0,minHeight:44,minWidth:44}}>
+                    <ProfilePhoto user={authUser} size={34} className={styles.navbar_user_img} />
+                  </button>
                   <h4
                     onClick={toggleUserDetails}
                     id="userName"
